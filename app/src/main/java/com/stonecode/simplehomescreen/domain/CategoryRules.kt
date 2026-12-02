@@ -85,20 +85,21 @@ class CategoryRuleEngine(
             return CategoryAssignment(it, CategoryAssignmentSource.USER_OVERRIDE)
         }
 
-        rules.metadataRules[metadataCategory]?.let {
-            return CategoryAssignment(
-                categoryId = it,
-                source = CategoryAssignmentSource.PLATFORM_METADATA,
-                matchedRule = metadataCategory.name,
-            )
-        }
-
+        // A maintained exact rule is more specific than the category an app declares for itself.
         val normalizedPackageName = packageName.trim().lowercase()
         rules.normalizedExactRules[normalizedPackageName]?.let {
             return CategoryAssignment(
                 categoryId = it,
                 source = CategoryAssignmentSource.EXACT_PACKAGE_RULE,
                 matchedRule = normalizedPackageName,
+            )
+        }
+
+        rules.metadataRules[metadataCategory]?.let {
+            return CategoryAssignment(
+                categoryId = it,
+                source = CategoryAssignmentSource.PLATFORM_METADATA,
+                matchedRule = metadataCategory.name,
             )
         }
 

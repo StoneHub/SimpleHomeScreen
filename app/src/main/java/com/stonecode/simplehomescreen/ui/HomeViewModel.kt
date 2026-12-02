@@ -268,6 +268,16 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
 
+        val usageByApp = launchables.associate { app ->
+            // Usage events only cover this process's user, so other profiles rank by label.
+            val usage = usageByPackage[app.component.packageName]
+                ?.takeIf { app.userHandle == currentUser }
+            app.id to AppUsage(app.id, app.label, usage?.lastUsedAtMillis, usage?.launchCount ?: 0)
+        }
+        fun ranked(apps: List<AppUsage>) =
+            UsageRanking.rank(apps, nowMillis, enabled = hasUsageAccess)
+                .map { tiles.getValue(it.app.appId) }
+
         val categorized = launchables.groupBy { app ->
             categoryRules.categorize(
                 packageName = app.component.packageName,
@@ -275,21 +285,11 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                 isSystemApp = app.isSystemApp,
                 override = workspace.categoryOverrideFor(app.id),
             ).categoryId
-        }.mapValues { (_, categoryApps) ->
-            val categoryUsage = categoryApps.map { app ->
-                val usage = if (app.userHandle == currentUser) {
-                    usageByPackage[app.component.packageName]
-                } else {
-                    null
-                }
-                AppUsage(app.id, app.label, usage?.lastUsedAtMillis, usage?.launchCount ?: 0)
-            }
-            UsageRanking.rank(categoryUsage, nowMillis, enabled = hasUsageAccess)
-                .map { tiles.getValue(it.app.appId) }
-        }
+        }.mapValues { (_, categoryApps) -> ranked(categoryApps.map { usageByApp.getValue(it.id) }) }
 
         val apps = tiles.values.toList()
-        val favorites = apps.take(preferencesStore.favoritesCount)
+        // Favorites stays the most-used page until the dashboard replaces it.
+        val favorites = ranked(usageByApp.values.toList()).take(preferencesStore.favoritesCount)
         _state.update { current ->
             current.copy(
                 apps = apps,
