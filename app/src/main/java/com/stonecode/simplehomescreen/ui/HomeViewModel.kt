@@ -1,7 +1,6 @@
 package com.stonecode.simplehomescreen.ui
 
 import android.app.Application
-import android.content.ComponentName
 import android.content.pm.LauncherApps
 import android.os.Process
 import androidx.lifecycle.AndroidViewModel
@@ -11,44 +10,51 @@ import com.stonecode.simplehomescreen.core.IconCache
 import com.stonecode.simplehomescreen.core.LauncherAppSource
 import com.stonecode.simplehomescreen.core.PackageEvent
 import com.stonecode.simplehomescreen.core.SearchEngine
+import com.stonecode.simplehomescreen.R
+import com.stonecode.simplehomescreen.domain.AppId
 import com.stonecode.simplehomescreen.domain.AppUsage
 import com.stonecode.simplehomescreen.domain.CategoryId
 import com.stonecode.simplehomescreen.domain.CategoryRuleEngine
 import com.stonecode.simplehomescreen.domain.DefaultCategories
+import com.stonecode.simplehomescreen.domain.GridSize
+import com.stonecode.simplehomescreen.domain.PlacementFailure
 import com.stonecode.simplehomescreen.domain.UsageRanking
 import com.stonecode.simplehomescreen.domain.launcherCategoryRules
 import com.stonecode.simplehomescreen.storage.DashboardItem
-import com.stonecode.simplehomescreen.storage.GridPosition
+import com.stonecode.simplehomescreen.storage.DASHBOARD_ROWS
+import com.stonecode.simplehomescreen.storage.DashboardChange
+import com.stonecode.simplehomescreen.storage.DashboardWorkspace
 import com.stonecode.simplehomescreen.storage.GridSpan
 import com.stonecode.simplehomescreen.storage.PreferencesStore
+import com.stonecode.simplehomescreen.storage.StoredAppId
 import com.stonecode.simplehomescreen.storage.Workspace
 import com.stonecode.simplehomescreen.storage.WorkspaceLoadResult
 import com.stonecode.simplehomescreen.storage.WorkspaceSaveResult
 import com.stonecode.simplehomescreen.storage.WorkspaceStore
+import com.stonecode.simplehomescreen.storage.toStoredAppId
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-data class WidgetTileState(
-    val appWidgetId: Int,
-    val provider: ComponentName? = null
-)
-
 data class PageInfo(
     val title: String,
-    val category: CategoryId? = null,
-    val isFavorites: Boolean = false
+    val category: CategoryId? = null
 )
+
+internal enum class DashboardEditStatus {
+    SAVED, FULL, FAILED
+}
 
 data class HomeState(
     val apps: List<AppTile> = emptyList(),
     val categorizedApps: Map<CategoryId, List<AppTile>> = emptyMap(),
-    val favorites: List<AppTile> = emptyList(),
+    val appsById: Map<StoredAppId, AppTile> = emptyMap(),
     val activePages: List<PageInfo> = emptyList(),
     val currentPage: Int = 0,
-    val widgets: List<WidgetTileState> = emptyList(),
+    val dashboardItems: List<DashboardItem> = emptyList(),
+    val unplacedDashboardItems: List<DashboardItem> = emptyList(),
     val columns: Int = PreferencesStore.DEFAULT_GRID_COLUMNS,
     val showUsageAccessPrompt: Boolean = false,
     val drawerOpen: Boolean = false,
@@ -76,23 +82,15 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private val initialWorkspaceResult = workspaceStore.loadWorkspace()
     private var workspace = (initialWorkspaceResult as? WorkspaceLoadResult.Loaded)?.workspace
         ?: Workspace()
-    private val initialWidgets = workspace.dashboardItems
-        .filterIsInstance<DashboardItem.Widget>()
-        .map { widget ->
-            WidgetTileState(
-                appWidgetId = widget.appWidgetId,
-                provider = widget.provider?.let(ComponentName::unflattenFromString)
-            )
-        }
-    private val initialWorkspaceError =
-        (initialWorkspaceResult as? WorkspaceLoadResult.RecoveryRequired)?.problem?.toString()
+    private val recoveryRequired = initialWorkspaceResult as? WorkspaceLoadResult.RecoveryRequired
+    private val dashboardPage = PageInfo(application.getString(R.string.dashboard))
 
     private val _state = MutableStateFlow(
         HomeState(
-            widgets = initialWidgets,
+            activePages = listOf(dashboardPage),
             columns = preferencesStore.gridColumns,
             showUsageAccessPrompt = !usageStats.hasAccess(),
-            workspaceError = initialWorkspaceError,
+            workspaceError = recoveryRequired?.problem?.toString(),
             onboardingCompleted = preferencesStore.onboardingCompleted
         )
     )
@@ -102,6 +100,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private var refreshRequested = false
 
     init {
+        restoreDashboard(preferencesStore.gridColumns)
         appSource.registerCallbacks { event ->
             when (event) {
                 is PackageEvent.Added,
@@ -123,31 +122,20 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         enqueueRefresh()
     }
 
-    fun onWidgetPlaced(id: Int, provider: ComponentName?) {
-        var updated: HomeState? = null
-        _state.update { current ->
-            val widgets = if (current.widgets.any { it.appWidgetId == id }) {
-                current.widgets
-            } else {
-                current.widgets + WidgetTileState(id, provider)
-            }
-            val newState = current.copy(widgets = widgets)
-            updated = newState
-            newState
+    internal fun onAppPinned(appId: AppId): DashboardEditStatus =
+        editDashboard(dashboard(_state.value.columns).pin(workspace.dashboardItems, appId))
+
+    internal fun onWidgetPlaced(id: Int, provider: String, span: GridSpan): DashboardEditStatus {
+        if (workspace.dashboardItems.filterIsInstance<DashboardItem.Widget>().any { it.appWidgetId == id }) {
+            return DashboardEditStatus.SAVED
         }
-        updated?.let { persistWidgets(it.widgets) }
+        return editDashboard(
+            dashboard(_state.value.columns).addWidget(workspace.dashboardItems, id, provider, span)
+        )
     }
 
-    fun onWidgetRemoved(id: Int) {
-        var updated: HomeState? = null
-        _state.update { current ->
-            val newWidgets = current.widgets.filterNot { it.appWidgetId == id }
-            val newState = current.copy(widgets = newWidgets)
-            updated = newState
-            newState
-        }
-        updated?.let { persistWidgets(it.widgets) }
-    }
+    internal fun onDashboardItemRemoved(id: String): DashboardEditStatus =
+        editDashboard(dashboard(_state.value.columns).remove(workspace.dashboardItems, id))
 
     fun onDrawerToggle(open: Boolean) {
         _state.update { current ->
@@ -177,17 +165,9 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun onPreferencesChanged() {
-        _state.update { current ->
-            val columns = preferencesStore.gridColumns
-            val favCount = preferencesStore.favoritesCount
-            val favorites = current.apps.take(favCount)
-            val pages = buildPages(current.categorizedApps, favorites)
-            current.copy(
-                columns = columns,
-                favorites = favorites,
-                activePages = pages
-            )
-        }
+        val columns = preferencesStore.gridColumns
+        if (columns != _state.value.columns) restoreDashboard(columns)
+        _state.update { it.copy(activePages = buildPages(it.categorizedApps)) }
     }
 
     fun completeOnboarding() {
@@ -195,31 +175,57 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         _state.update { it.copy(onboardingCompleted = true) }
     }
 
-    private fun persistWidgets(widgets: List<WidgetTileState>) {
-        val existingWidgets = workspace.dashboardItems
-            .filterIsInstance<DashboardItem.Widget>()
-            .associateBy { it.appWidgetId }
-        val persistedWidgets = widgets.mapIndexed { index, widget ->
-            existingWidgets[widget.appWidgetId] ?: DashboardItem.Widget(
-                id = "widget:${widget.appWidgetId}",
-                appWidgetId = widget.appWidgetId,
-                provider = widget.provider?.flattenToString(),
-                position = GridPosition(page = 0, column = 0, row = index * 2),
-                span = GridSpan(columns = 2, rows = 2)
-            )
+    private fun dashboard(columns: Int) = DashboardWorkspace(GridSize(columns, DASHBOARD_ROWS))
+
+    private fun restoreDashboard(columns: Int) {
+        if (recoveryRequired == null) {
+            val repaired = dashboard(columns).repair(workspace.dashboardItems)
+            if (repaired != workspace.dashboardItems) {
+                saveDashboard(repaired)
+            }
         }
-        val candidate = workspace.copy(
-            dashboardItems = workspace.dashboardItems.filterNot { it is DashboardItem.Widget } +
-                persistedWidgets
-        )
-        when (val result = workspaceStore.saveWorkspace(candidate)) {
+        showDashboard(columns)
+    }
+
+    private fun editDashboard(change: DashboardChange): DashboardEditStatus = when (change) {
+        is DashboardChange.Success -> {
+            if (saveDashboard(change.items)) {
+                showDashboard(_state.value.columns)
+                DashboardEditStatus.SAVED
+            } else {
+                DashboardEditStatus.FAILED
+            }
+        }
+        is DashboardChange.Rejected -> when (change.reason) {
+            PlacementFailure.NO_SPACE -> DashboardEditStatus.FULL
+            else -> DashboardEditStatus.FAILED
+        }
+    }
+
+    private fun saveDashboard(items: List<DashboardItem>): Boolean {
+        if (recoveryRequired != null) return false
+        val candidate = workspace.copy(dashboardItems = items)
+        return when (val result = workspaceStore.saveWorkspace(candidate)) {
             WorkspaceSaveResult.Saved -> {
                 workspace = candidate
                 _state.update { it.copy(workspaceError = null) }
+                true
             }
             is WorkspaceSaveResult.Failed -> {
                 _state.update { it.copy(workspaceError = result.problem.toString()) }
+                false
             }
+        }
+    }
+
+    private fun showDashboard(columns: Int) {
+        val (placed, unplaced) = dashboard(columns).displayItems(workspace.dashboardItems)
+        _state.update {
+            it.copy(
+                columns = columns,
+                dashboardItems = placed,
+                unplacedDashboardItems = unplaced,
+            )
         }
     }
 
@@ -260,6 +266,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                 label = app.label,
                 icon = iconCache.get(app.component, app.userHandle),
                 packageName = app.component.packageName,
+                appId = app.id,
                 launch = {
                     runCatching {
                         launcherApps.startMainActivity(app.component, app.userHandle, null, null)
@@ -288,15 +295,12 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         }.mapValues { (_, categoryApps) -> ranked(categoryApps.map { usageByApp.getValue(it.id) }) }
 
         val apps = tiles.values.toList()
-        // Favorites stays the most-used page until the dashboard replaces it.
-        val favorites = ranked(usageByApp.values.toList()).take(preferencesStore.favoritesCount)
         _state.update { current ->
             current.copy(
                 apps = apps,
                 categorizedApps = categorized,
-                favorites = favorites,
-                activePages = buildPages(categorized, favorites),
-                columns = preferencesStore.gridColumns,
+                appsById = tiles.mapKeys { it.key.toStoredAppId() },
+                activePages = buildPages(categorized),
                 showUsageAccessPrompt = !hasUsageAccess,
                 loading = false,
                 loadError = null
@@ -305,13 +309,9 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun buildPages(
-        categorizedApps: Map<CategoryId, List<AppTile>>,
-        favorites: List<AppTile>
+        categorizedApps: Map<CategoryId, List<AppTile>>
     ): List<PageInfo> {
-        val pages = mutableListOf<PageInfo>()
-        if (favorites.isNotEmpty()) {
-            pages.add(PageInfo(title = "Favorites", isFavorites = true))
-        }
+        val pages = mutableListOf(dashboardPage)
         for (category in DefaultCategories.all) {
             if (!categorizedApps[category.id].isNullOrEmpty() &&
                 preferencesStore.isCategoryVisible(category.id)
