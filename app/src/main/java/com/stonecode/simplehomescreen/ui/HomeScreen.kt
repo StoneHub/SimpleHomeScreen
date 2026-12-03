@@ -82,9 +82,10 @@ fun HomeScreen(
 ) {
     val state by viewModel.state.collectAsState()
     val context = LocalContext.current
+    val editingDashboard = state.dashboardDraft != null
 
-    BackHandler(enabled = state.drawerOpen) {
-        viewModel.onDrawerToggle(false)
+    BackHandler(enabled = state.drawerOpen || editingDashboard) {
+        if (state.drawerOpen) viewModel.onDrawerToggle(false) else viewModel.cancelDashboardEdit()
     }
 
     if (!state.onboardingCompleted && !state.loading && state.apps.isNotEmpty()) {
@@ -256,7 +257,7 @@ fun HomeScreen(
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background),
             floatingActionButton = {
-                Column(
+                if (!editingDashboard) Column(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     // Settings FAB
@@ -357,6 +358,7 @@ fun HomeScreen(
                         Tab(
                             selected = pagerState.currentPage == index,
                             onClick = { scope.launch { pagerState.animateScrollToPage(index) } },
+                            enabled = !editingDashboard,
                             text = { Text(pageInfo.title) }
                         )
                     }
@@ -364,13 +366,24 @@ fun HomeScreen(
 
                 HorizontalPager(
                     state = pagerState,
+                    userScrollEnabled = !editingDashboard,
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
                         .onSizeChanged { pagerSize = it }
                 ) { page ->
                     if (page == 0) {
-                        DashboardPage(state, widgetController, onRemove = ::removeDashboardItem)
+                        DashboardPage(
+                            state = state,
+                            controller = widgetController,
+                            onRemove = ::removeDashboardItem,
+                            onEdit = viewModel::startDashboardEdit,
+                            onDone = { reportEdit(viewModel.finishDashboardEdit()) },
+                            onCancel = viewModel::cancelDashboardEdit,
+                            canStage = viewModel::canStageDashboardEdit,
+                            onStage = viewModel::stageDashboardEdit,
+                            onRejected = { showMessage(R.string.dashboard_invalid_drop) },
+                        )
                     } else {
                         val category = state.activePages.getOrNull(page)?.category
                         val appsForPage = category?.let(state.categorizedApps::get).orEmpty()
@@ -396,30 +409,32 @@ fun HomeScreen(
             }
         }
 
-        var drawerDragDistance by remember { mutableStateOf(0f) }
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                // Sit above the system gesture area, which never delivers its swipes to the app.
-                .windowInsetsPadding(WindowInsets.mandatorySystemGestures.only(WindowInsetsSides.Bottom))
-                .height(32.dp)
-                .pointerInput(drawerDragThresholdPx) {
-                    detectVerticalDragGestures(
-                        onDragStart = { drawerDragDistance = 0f },
-                        onVerticalDrag = { _, dragAmount ->
-                            if (dragAmount < 0) drawerDragDistance -= dragAmount
-                        },
-                        onDragEnd = {
-                            if (drawerDragDistance >= drawerDragThresholdPx) {
-                                viewModel.onDrawerToggle(true)
-                            }
-                            drawerDragDistance = 0f
-                        },
-                        onDragCancel = { drawerDragDistance = 0f }
-                    )
-                }
-        )
+        if (!editingDashboard) {
+            var drawerDragDistance by remember { mutableStateOf(0f) }
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    // Sit above the system gesture area, which never delivers its swipes to the app.
+                    .windowInsetsPadding(WindowInsets.mandatorySystemGestures.only(WindowInsetsSides.Bottom))
+                    .height(32.dp)
+                    .pointerInput(drawerDragThresholdPx) {
+                        detectVerticalDragGestures(
+                            onDragStart = { drawerDragDistance = 0f },
+                            onVerticalDrag = { _, dragAmount ->
+                                if (dragAmount < 0) drawerDragDistance -= dragAmount
+                            },
+                            onDragEnd = {
+                                if (drawerDragDistance >= drawerDragThresholdPx) {
+                                    viewModel.onDrawerToggle(true)
+                                }
+                                drawerDragDistance = 0f
+                            },
+                            onDragCancel = { drawerDragDistance = 0f }
+                        )
+                    }
+            )
+        }
 
         // App Drawer
         AppDrawer(
