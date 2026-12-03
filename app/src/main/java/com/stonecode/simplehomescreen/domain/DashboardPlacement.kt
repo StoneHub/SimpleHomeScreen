@@ -70,6 +70,7 @@ enum class PlacementFailure {
     DUPLICATE_ID,
     ITEM_NOT_FOUND,
     NO_SPACE,
+    RESIZE_NOT_SUPPORTED,
 }
 
 sealed interface PlacementResult {

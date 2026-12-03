@@ -91,12 +91,14 @@ internal fun AppCell(
     dashboardAction: DashboardMenuAction? = null,
     fallbackLabel: String = "",
     modifier: Modifier = Modifier,
+    interactive: Boolean = true,
 ) {
     val label = app?.label ?: fallbackLabel
     AppMenuAnchor(
         packageName = app?.packageName.orEmpty(),
         dashboardAction = dashboardAction,
         onClick = app?.launch,
+        enabled = interactive,
         modifier = modifier.size(96.dp).clip(RoundedCornerShape(18.dp)),
     ) {
         Column(
@@ -127,6 +129,7 @@ internal fun AppMenuAnchor(
     dashboardAction: DashboardMenuAction?,
     onClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
@@ -135,12 +138,13 @@ internal fun AppMenuAnchor(
 
     Box(
         modifier = modifier.combinedClickable(
+            enabled = enabled,
             onClick = onClick ?: { showMenu = canShowMenu },
             onLongClick = if (canShowMenu) ({ showMenu = true }) else null,
         )
     ) {
         content()
-        DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+        DropdownMenu(expanded = enabled && showMenu, onDismissRequest = { showMenu = false }) {
             if (dashboardAction != null) {
                 DropdownMenuItem(
                     text = { Text(stringResource(dashboardAction.label)) },

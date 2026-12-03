@@ -3,6 +3,17 @@
     <string name="settings_name">Simple Home Settings</string>
     <string name="home_add_widget">Add widget</string>
     <string name="dashboard">Dashboard</string>
+    <string name="dashboard_edit">Edit dashboard</string>
+    <string name="dashboard_done">Done</string>
+    <string name="dashboard_invalid_drop">Item doesn’t fit there</string>
+    <string name="dashboard_move_left">Move left</string>
+    <string name="dashboard_move_right">Move right</string>
+    <string name="dashboard_move_up">Move up</string>
+    <string name="dashboard_move_down">Move down</string>
+    <string name="dashboard_grow_width">Increase width</string>
+    <string name="dashboard_shrink_width">Decrease width</string>
+    <string name="dashboard_grow_height">Increase height</string>
+    <string name="dashboard_shrink_height">Decrease height</string>
     <string name="dashboard_add_app">Add to dashboard</string>
     <string name="dashboard_remove_app">Remove from dashboard</string>
     <string name="dashboard_full">No room on dashboard</string>

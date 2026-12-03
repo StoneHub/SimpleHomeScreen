@@ -62,6 +62,41 @@ internal class DashboardWorkspace(private val grid: GridSize) {
         }
     }
 
+    fun edit(items: List<DashboardItem>, id: String, edit: DashboardEdit): DashboardChange {
+        val (layout, unplacedIndices) = partition(items)
+        val index = items.indices.firstOrNull { it !in unplacedIndices && items[it].id == id }
+            ?: return DashboardChange.Rejected(PlacementFailure.ITEM_NOT_FOUND)
+        val result = when (edit) {
+            is DashboardEdit.Move -> {
+                val position = edit.position
+                val span = items[index].span
+                if (position.page != DASHBOARD_PAGE ||
+                    position.column !in 0..(grid.columns - span.columns) ||
+                    position.row !in 0..(grid.rows - span.rows)
+                ) return DashboardChange.Rejected(PlacementFailure.OUT_OF_BOUNDS)
+
+                engine.move(layout, id, PlacementPosition(position.page, position.column, position.row))
+            }
+            is DashboardEdit.Resize -> {
+                val span = edit.span
+                if (items[index] !is DashboardItem.Widget) {
+                    return DashboardChange.Rejected(PlacementFailure.RESIZE_NOT_SUPPORTED)
+                }
+                if (span.columns !in 1..grid.columns || span.rows !in 1..grid.rows) {
+                    return DashboardChange.Rejected(PlacementFailure.OUT_OF_BOUNDS)
+                }
+                engine.resize(layout, id, PlacementSpan(span.columns, span.rows))
+            }
+        }
+        return when (result) {
+            is PlacementResult.Success -> {
+                val replacement = result.layout.items.first { it.id == id }.toStored()
+                DashboardChange.Success(items.toMutableList().apply { set(index, replacement) })
+            }
+            is PlacementResult.Rejected -> DashboardChange.Rejected(result.reason)
+        }
+    }
+
     fun displayItems(items: List<DashboardItem>): Pair<List<DashboardItem>, List<DashboardItem>> {
         val (_, unplacedIndices) = partition(items)
         return items.filterIndexed { index, _ -> index !in unplacedIndices } to

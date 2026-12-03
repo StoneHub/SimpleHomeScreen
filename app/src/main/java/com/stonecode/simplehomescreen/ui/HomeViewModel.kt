@@ -23,6 +23,8 @@ import com.stonecode.simplehomescreen.domain.launcherCategoryRules
 import com.stonecode.simplehomescreen.storage.DashboardItem
 import com.stonecode.simplehomescreen.storage.DASHBOARD_ROWS
 import com.stonecode.simplehomescreen.storage.DashboardChange
+import com.stonecode.simplehomescreen.storage.DashboardEdit
+import com.stonecode.simplehomescreen.storage.DashboardEditSession
 import com.stonecode.simplehomescreen.storage.DashboardWorkspace
 import com.stonecode.simplehomescreen.storage.GridSpan
 import com.stonecode.simplehomescreen.storage.PreferencesStore
@@ -54,6 +56,7 @@ data class HomeState(
     val activePages: List<PageInfo> = emptyList(),
     val currentPage: Int = 0,
     val dashboardItems: List<DashboardItem> = emptyList(),
+    val dashboardDraft: List<DashboardItem>? = null,
     val unplacedDashboardItems: List<DashboardItem> = emptyList(),
     val columns: Int = PreferencesStore.DEFAULT_GRID_COLUMNS,
     val showUsageAccessPrompt: Boolean = false,
@@ -96,6 +99,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     )
     val state: StateFlow<HomeState> = _state
 
+    private var dashboardEdit: DashboardEditSession? = null
     private var refreshJob: Job? = null
     private var refreshRequested = false
 
@@ -137,7 +141,38 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     internal fun onDashboardItemRemoved(id: String): DashboardEditStatus =
         editDashboard(dashboard(_state.value.columns).remove(workspace.dashboardItems, id))
 
+    internal fun startDashboardEdit() {
+        if (dashboardEdit != null || _state.value.dashboardItems.isEmpty()) return
+        val editor = dashboard(_state.value.columns)
+        dashboardEdit = DashboardEditSession(editor, workspace.dashboardItems)
+        _state.update { it.copy(dashboardDraft = it.dashboardItems) }
+    }
+
+    internal fun canStageDashboardEdit(id: String, edit: DashboardEdit): Boolean =
+        dashboardEdit?.preview(id, edit) is DashboardChange.Success
+
+    internal fun stageDashboardEdit(id: String, edit: DashboardEdit): Boolean {
+        val session = dashboardEdit ?: return false
+        if (!session.stage(id, edit)) return false
+        _state.update { it.copy(dashboardDraft = session.visibleItems()) }
+        return true
+    }
+
+    internal fun cancelDashboardEdit() {
+        dashboardEdit = null
+        _state.update { it.copy(dashboardDraft = null) }
+    }
+
+    internal fun finishDashboardEdit(): DashboardEditStatus {
+        val session = dashboardEdit ?: return DashboardEditStatus.FAILED
+        val saved = session.commit(workspace.dashboardItems, ::saveDashboard)
+        dashboardEdit = null
+        showDashboard(_state.value.columns)
+        return if (saved) DashboardEditStatus.SAVED else DashboardEditStatus.FAILED
+    }
+
     fun onDrawerToggle(open: Boolean) {
+        if (open && dashboardEdit != null) return
         _state.update { current ->
             current.copy(
                 drawerOpen = open,
@@ -161,12 +196,16 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun onPageChanged(page: Int) {
+        if (page != 0 && dashboardEdit != null) cancelDashboardEdit()
         _state.update { it.copy(currentPage = page) }
     }
 
     fun onPreferencesChanged() {
         val columns = preferencesStore.gridColumns
-        if (columns != _state.value.columns) restoreDashboard(columns)
+        if (columns != _state.value.columns) {
+            cancelDashboardEdit()
+            restoreDashboard(columns)
+        }
         _state.update { it.copy(activePages = buildPages(it.categorizedApps)) }
     }
 
@@ -190,6 +229,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private fun editDashboard(change: DashboardChange): DashboardEditStatus = when (change) {
         is DashboardChange.Success -> {
             if (saveDashboard(change.items)) {
+                dashboardEdit = null
                 showDashboard(_state.value.columns)
                 DashboardEditStatus.SAVED
             } else {
@@ -224,6 +264,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 columns = columns,
                 dashboardItems = placed,
+                dashboardDraft = null,
                 unplacedDashboardItems = unplaced,
             )
         }
