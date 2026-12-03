@@ -2,12 +2,23 @@ package com.stonecode.simplehomescreen.storage
 
 import android.content.Context
 import android.content.SharedPreferences
-import com.stonecode.simplehomescreen.core.AppCategory
+import com.stonecode.simplehomescreen.domain.CategoryId
+import com.stonecode.simplehomescreen.domain.DefaultCategories
 
 class PreferencesStore(context: Context) {
 
     private val prefs: SharedPreferences =
         context.getSharedPreferences("simple_home_prefs", Context.MODE_PRIVATE)
+
+    private var hiddenCategoryIds: Set<String>
+        get() = prefs.getStringSet(KEY_HIDDEN_CATEGORIES, emptySet()) ?: emptySet()
+        set(value) = prefs.edit().putStringSet(KEY_HIDDEN_CATEGORIES, value).apply()
+
+    init {
+        val saved = hiddenCategoryIds
+        val migrated = migrateHiddenCategoryIds(saved)
+        if (migrated != saved) hiddenCategoryIds = migrated
+    }
 
     var gridColumns: Int
         get() = prefs.getInt(KEY_GRID_COLUMNS, DEFAULT_GRID_COLUMNS)
@@ -17,26 +28,20 @@ class PreferencesStore(context: Context) {
         get() = prefs.getInt(KEY_FAVORITES_COUNT, DEFAULT_FAVORITES_COUNT)
         set(value) = prefs.edit().putInt(KEY_FAVORITES_COUNT, value).apply()
 
-    var hiddenCategories: Set<String>
-        get() = prefs.getStringSet(KEY_HIDDEN_CATEGORIES, emptySet()) ?: emptySet()
-        set(value) = prefs.edit().putStringSet(KEY_HIDDEN_CATEGORIES, value).apply()
-
     var onboardingCompleted: Boolean
         get() = prefs.getBoolean(KEY_ONBOARDING_COMPLETED, false)
         set(value) = prefs.edit().putBoolean(KEY_ONBOARDING_COMPLETED, value).apply()
 
-    fun isCategoryVisible(category: AppCategory): Boolean {
-        return category.name !in hiddenCategories
+    fun isCategoryVisible(categoryId: CategoryId): Boolean {
+        return categoryId.value !in hiddenCategoryIds
     }
 
-    fun setCategoryVisible(category: AppCategory, visible: Boolean) {
-        val current = hiddenCategories.toMutableSet()
-        if (visible) {
-            current.remove(category.name)
+    fun setCategoryVisible(categoryId: CategoryId, visible: Boolean) {
+        hiddenCategoryIds = if (visible) {
+            hiddenCategoryIds - categoryId.value
         } else {
-            current.add(category.name)
+            hiddenCategoryIds + categoryId.value
         }
-        hiddenCategories = current
     }
 
     companion object {
@@ -49,3 +54,14 @@ class PreferencesStore(context: Context) {
         const val DEFAULT_FAVORITES_COUNT = 10
     }
 }
+
+private val legacyCategoryIds = mapOf(
+    "GAMES" to DefaultCategories.Games.id,
+    "PROFESSIONAL" to DefaultCategories.WorkAndFinance.id,
+    "PERSONAL_DEV" to DefaultCategories.PersonalApps.id,
+    "UTILITIES" to DefaultCategories.Tools.id,
+    "OTHER" to DefaultCategories.Other.id,
+)
+
+internal fun migrateHiddenCategoryIds(saved: Set<String>): Set<String> =
+    saved.mapTo(mutableSetOf()) { legacyCategoryIds[it]?.value ?: it }

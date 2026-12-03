@@ -3,20 +3,24 @@ package com.stonecode.simplehomescreen.ui
 import android.app.Application
 import android.content.ComponentName
 import android.content.pm.LauncherApps
-import android.content.pm.PackageManager
+import android.os.Process
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.stonecode.simplehomescreen.core.AppCategorizer
-import com.stonecode.simplehomescreen.core.AppCategory
+import com.stonecode.simplehomescreen.core.AndroidUsageStats
 import com.stonecode.simplehomescreen.core.IconCache
 import com.stonecode.simplehomescreen.core.LauncherAppSource
 import com.stonecode.simplehomescreen.core.PackageEvent
 import com.stonecode.simplehomescreen.core.SearchEngine
-import com.stonecode.simplehomescreen.core.UsageRanker
-import com.stonecode.simplehomescreen.storage.PreferencesStore
+import com.stonecode.simplehomescreen.domain.AppUsage
+import com.stonecode.simplehomescreen.domain.CategoryId
+import com.stonecode.simplehomescreen.domain.CategoryRuleEngine
+import com.stonecode.simplehomescreen.domain.DefaultCategories
+import com.stonecode.simplehomescreen.domain.UsageRanking
+import com.stonecode.simplehomescreen.domain.launcherCategoryRules
 import com.stonecode.simplehomescreen.storage.DashboardItem
 import com.stonecode.simplehomescreen.storage.GridPosition
 import com.stonecode.simplehomescreen.storage.GridSpan
+import com.stonecode.simplehomescreen.storage.PreferencesStore
 import com.stonecode.simplehomescreen.storage.Workspace
 import com.stonecode.simplehomescreen.storage.WorkspaceLoadResult
 import com.stonecode.simplehomescreen.storage.WorkspaceSaveResult
@@ -34,13 +38,13 @@ data class WidgetTileState(
 
 data class PageInfo(
     val title: String,
-    val category: AppCategory? = null,
+    val category: CategoryId? = null,
     val isFavorites: Boolean = false
 )
 
 data class HomeState(
     val apps: List<AppTile> = emptyList(),
-    val categorizedApps: Map<AppCategory, List<AppTile>> = emptyMap(),
+    val categorizedApps: Map<CategoryId, List<AppTile>> = emptyMap(),
     val favorites: List<AppTile> = emptyList(),
     val activePages: List<PageInfo> = emptyList(),
     val currentPage: Int = 0,
@@ -63,12 +67,11 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         application.getSystemService(LauncherApps::class.java) ?: throw IllegalStateException(
             "LauncherApps unavailable"
         )
-    private val packageManager: PackageManager = application.packageManager
     private val appSource = LauncherAppSource(application, launcherApps)
-    private val usageRanker = UsageRanker(application)
+    private val usageStats = AndroidUsageStats(application)
     private val workspaceStore = WorkspaceStore(application)
     private val searchEngine = SearchEngine()
-    private val appCategorizer = AppCategorizer(personalDevPackagePrefix = "com.stonecode")
+    private val categoryRules = CategoryRuleEngine(launcherCategoryRules)
     val preferencesStore = PreferencesStore(application)
     private val initialWorkspaceResult = workspaceStore.loadWorkspace()
     private var workspace = (initialWorkspaceResult as? WorkspaceLoadResult.Loaded)?.workspace
@@ -88,7 +91,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         HomeState(
             widgets = initialWidgets,
             columns = preferencesStore.gridColumns,
-            showUsageAccessPrompt = !usageRanker.hasAccess(),
+            showUsageAccessPrompt = !usageStats.hasAccess(),
             workspaceError = initialWorkspaceError,
             onboardingCompleted = preferencesStore.onboardingCompleted
         )
@@ -116,7 +119,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun onUsageAccessChanged() {
-        _state.update { it.copy(showUsageAccessPrompt = !usageRanker.hasAccess()) }
+        _state.update { it.copy(showUsageAccessPrompt = !usageStats.hasAccess()) }
         enqueueRefresh()
     }
 
@@ -234,89 +237,86 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun refreshOnce() {
-            _state.update { it.copy(loading = it.apps.isEmpty(), loadError = null) }
-            val launchablesResult = runCatching { appSource.loadLaunchables() }
-            val launchables = launchablesResult.getOrElse { failure ->
-                _state.update {
-                    it.copy(
-                        loading = false,
-                        loadError = failure.message ?: "Installed apps could not be loaded"
-                    )
-                }
-                return
-            }
-
-            val hasUsageAccess = usageRanker.hasAccess()
-            val ranks = if (hasUsageAccess) usageRanker.ranks() else emptyMap()
-            val tiles = launchables
-                .filterNot { it.component.packageName == getApplication<Application>().packageName }
-                .sortedByDescending { ranks[it.component.packageName] ?: 0.0 }
-                .map { launchable ->
-                    val icon = iconCache.get(launchable.component, launchable.userHandle)
-                    AppTile(
-                        key = "${launchable.component.flattenToShortString()}@${launchable.userHandle.hashCode()}",
-                        label = launchable.label,
-                        icon = icon,
-                        packageName = launchable.component.packageName,
-                        launch = {
-                            runCatching {
-                                launcherApps.startMainActivity(
-                                    launchable.component,
-                                    launchable.userHandle,
-                                    null,
-                                    null
-                                )
-                            }
-                        }
-                    )
-                }
-
-            // Categorize apps
-            val categorized = mutableMapOf<AppCategory, MutableList<AppTile>>()
-            for (tile in tiles) {
-                val appInfo = runCatching {
-                    packageManager.getApplicationInfo(tile.packageName, 0)
-                }.getOrNull()
-                val category = if (appInfo != null) {
-                    appCategorizer.categorize(tile.packageName, appInfo)
-                } else {
-                    AppCategory.OTHER
-                }
-                categorized.getOrPut(category) { mutableListOf() }.add(tile)
-            }
-
-            val favCount = preferencesStore.favoritesCount
-            val favorites = tiles.take(favCount)
-            val sortedCategorized = categorized
-                .toSortedMap(compareBy { it.order })
-                .mapValues { it.value.toList() }
-            val pages = buildPages(sortedCategorized, favorites)
-
-            _state.update { current ->
-                current.copy(
-                    apps = tiles,
-                    categorizedApps = sortedCategorized,
-                    favorites = favorites,
-                    activePages = pages,
-                    columns = preferencesStore.gridColumns,
-                    showUsageAccessPrompt = !hasUsageAccess,
+        _state.update { it.copy(loading = it.apps.isEmpty(), loadError = null) }
+        val launchablesResult = runCatching { appSource.loadLaunchables() }
+        val ownPackage = getApplication<Application>().packageName
+        val launchables = launchablesResult.getOrElse { failure ->
+            _state.update {
+                it.copy(
                     loading = false,
-                    loadError = null
+                    loadError = failure.message ?: "Installed apps could not be loaded"
                 )
             }
+            return
+        }.filterNot { it.component.packageName == ownPackage }
+
+        val hasUsageAccess = usageStats.hasAccess()
+        val nowMillis = System.currentTimeMillis()
+        val usageByPackage = if (hasUsageAccess) usageStats.readCurrentUser(nowMillis) else emptyMap()
+        val currentUser = Process.myUserHandle()
+        val tiles = launchables.associate { app ->
+            app.id to AppTile(
+                key = "${app.id.componentName}@${app.id.userSerial}",
+                label = app.label,
+                icon = iconCache.get(app.component, app.userHandle),
+                packageName = app.component.packageName,
+                launch = {
+                    runCatching {
+                        launcherApps.startMainActivity(app.component, app.userHandle, null, null)
+                    }
+                }
+            )
+        }
+
+        val usageByApp = launchables.associate { app ->
+            // Usage events only cover this process's user, so other profiles rank by label.
+            val usage = usageByPackage[app.component.packageName]
+                ?.takeIf { app.userHandle == currentUser }
+            app.id to AppUsage(app.id, app.label, usage?.lastUsedAtMillis, usage?.launchCount ?: 0)
+        }
+        fun ranked(apps: List<AppUsage>) =
+            UsageRanking.rank(apps, nowMillis, enabled = hasUsageAccess)
+                .map { tiles.getValue(it.app.appId) }
+
+        val categorized = launchables.groupBy { app ->
+            categoryRules.categorize(
+                packageName = app.component.packageName,
+                metadataCategory = app.metadataCategory,
+                isSystemApp = app.isSystemApp,
+                override = workspace.categoryOverrideFor(app.id),
+            ).categoryId
+        }.mapValues { (_, categoryApps) -> ranked(categoryApps.map { usageByApp.getValue(it.id) }) }
+
+        val apps = tiles.values.toList()
+        // Favorites stays the most-used page until the dashboard replaces it.
+        val favorites = ranked(usageByApp.values.toList()).take(preferencesStore.favoritesCount)
+        _state.update { current ->
+            current.copy(
+                apps = apps,
+                categorizedApps = categorized,
+                favorites = favorites,
+                activePages = buildPages(categorized, favorites),
+                columns = preferencesStore.gridColumns,
+                showUsageAccessPrompt = !hasUsageAccess,
+                loading = false,
+                loadError = null
+            )
+        }
     }
 
     private fun buildPages(
-        categorizedApps: Map<AppCategory, List<AppTile>>,
+        categorizedApps: Map<CategoryId, List<AppTile>>,
         favorites: List<AppTile>
     ): List<PageInfo> {
         val pages = mutableListOf<PageInfo>()
         if (favorites.isNotEmpty()) {
             pages.add(PageInfo(title = "Favorites", isFavorites = true))
         }
-        for ((category, apps) in categorizedApps) {
-            if (apps.isNotEmpty() && preferencesStore.isCategoryVisible(category)) {
-                pages.add(PageInfo(title = category.displayName, category = category))
+        for (category in DefaultCategories.all) {
+            if (!categorizedApps[category.id].isNullOrEmpty() &&
+                preferencesStore.isCategoryVisible(category.id)
+            ) {
+                pages.add(PageInfo(title = category.displayName, category = category.id))
             }
         }
         return pages

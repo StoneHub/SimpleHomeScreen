@@ -28,7 +28,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.stonecode.simplehomescreen.BuildConfig
 import com.stonecode.simplehomescreen.R
-import com.stonecode.simplehomescreen.core.AppCategory
+import com.stonecode.simplehomescreen.domain.DefaultCategories
 import com.stonecode.simplehomescreen.storage.PreferencesStore
 
 class SettingsActivity : ComponentActivity() {
@@ -213,14 +213,13 @@ private fun FavoritesCountSelector(preferencesStore: PreferencesStore) {
 
 @Composable
 private fun CategoryVisibilityToggles(preferencesStore: PreferencesStore) {
-    val categories = AppCategory.entries
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 4.dp)
     ) {
-        categories.forEach { category ->
-            var checked by remember { mutableStateOf(preferencesStore.isCategoryVisible(category)) }
+        DefaultCategories.all.forEach { category ->
+            var checked by remember { mutableStateOf(preferencesStore.isCategoryVisible(category.id)) }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -237,7 +236,7 @@ private fun CategoryVisibilityToggles(preferencesStore: PreferencesStore) {
                     checked = checked,
                     onCheckedChange = { value ->
                         checked = value
-                        preferencesStore.setCategoryVisible(category, value)
+                        preferencesStore.setCategoryVisible(category.id, value)
                     }
                 )
             }

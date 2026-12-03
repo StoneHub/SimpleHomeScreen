@@ -2,6 +2,9 @@ package com.stonecode.simplehomescreen.storage
 
 import android.content.ComponentName
 import android.content.Context
+import com.stonecode.simplehomescreen.domain.AppId
+import com.stonecode.simplehomescreen.domain.CategoryId
+import com.stonecode.simplehomescreen.domain.DefaultCategories
 import com.stonecode.simplehomescreen.ui.WidgetTileState
 import java.io.File
 import java.io.FileOutputStream
@@ -56,6 +59,12 @@ data class Workspace(
         require(schemaVersion == CURRENT_SCHEMA_VERSION) {
             "Unsupported in-memory workspace schema: $schemaVersion"
         }
+    }
+
+    internal fun categoryOverrideFor(appId: AppId): CategoryId? {
+        val savedId = categoryOverrides[StoredAppId(appId.componentName, appId.userSerial)]
+        // Keep unrecognized IDs on disk without hiding their apps from the built-in pages.
+        return DefaultCategories.all.firstOrNull { it.id.value == savedId }?.id
     }
 
     companion object {

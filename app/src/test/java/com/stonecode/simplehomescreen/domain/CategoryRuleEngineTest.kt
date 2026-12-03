@@ -30,9 +30,20 @@ class CategoryRuleEngineTest {
     }
 
     @Test
-    fun `metadata wins before package rules`() {
+    fun `exact package rule wins over declared metadata`() {
         val assignment = engine.categorize(
             packageName = "com.example.exact",
+            metadataCategory = AppMetadataCategory.GAME,
+        )
+
+        assertEquals(exactCategory, assignment.categoryId)
+        assertEquals(CategoryAssignmentSource.EXACT_PACKAGE_RULE, assignment.source)
+    }
+
+    @Test
+    fun `metadata wins before prefix rules`() {
+        val assignment = engine.categorize(
+            packageName = "com.monroe.apps.weather",
             metadataCategory = AppMetadataCategory.GAME,
         )
 

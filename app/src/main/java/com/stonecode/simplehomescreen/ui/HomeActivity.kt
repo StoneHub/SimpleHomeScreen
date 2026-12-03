@@ -8,7 +8,7 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
-import com.stonecode.simplehomescreen.core.UsageRanker
+import com.stonecode.simplehomescreen.core.AndroidUsageStats
 import com.stonecode.simplehomescreen.widgets.WidgetController
 import com.stonecode.simplehomescreen.widgets.WidgetHost
 
@@ -18,7 +18,7 @@ class HomeActivity : ComponentActivity() {
 
     private lateinit var widgetHost: WidgetHost
     private lateinit var widgetController: WidgetController
-    private lateinit var usageRanker: UsageRanker
+    private lateinit var usageStats: AndroidUsageStats
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -28,7 +28,7 @@ class HomeActivity : ComponentActivity() {
             manager = AppWidgetManager.getInstance(this),
             host = widgetHost
         )
-        usageRanker = UsageRanker(this)
+        usageStats = AndroidUsageStats(this)
 
         // Disable back gesture - home screen should not respond to back
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -41,7 +41,7 @@ class HomeActivity : ComponentActivity() {
         setContent {
             HomeScreen(
                 widgetController = widgetController,
-                onRequestUsageAccess = { usageRanker.openUsageAccessSettings() },
+                onRequestUsageAccess = { usageStats.openUsageAccessSettings() },
                 onRequestHomeRole = { requestHomeRole() },
                 viewModel = viewModel
             )
