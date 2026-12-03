@@ -7,6 +7,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,6 +19,9 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -36,6 +40,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.stonecode.simplehomescreen.R
+import com.stonecode.simplehomescreen.domain.AppId
 
 @Immutable
 data class AppTile(
@@ -43,6 +48,7 @@ data class AppTile(
     val label: String,
     val icon: ImageBitmap,
     val packageName: String = "",
+    val appId: AppId? = null,
     val launch: () -> Unit
 )
 
@@ -77,66 +83,97 @@ fun AppGridPreview() {
     AppGrid(apps = apps, columns = 4)
 }
 
+internal data class DashboardMenuAction(val label: Int, val invoke: () -> Unit)
+
+@Composable
+internal fun AppCell(
+    app: AppTile?,
+    dashboardAction: DashboardMenuAction? = null,
+    fallbackLabel: String = "",
+    modifier: Modifier = Modifier,
+) {
+    val label = app?.label ?: fallbackLabel
+    AppMenuAnchor(
+        packageName = app?.packageName.orEmpty(),
+        dashboardAction = dashboardAction,
+        onClick = app?.launch,
+        modifier = modifier.size(96.dp).clip(RoundedCornerShape(18.dp)),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize().padding(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            val iconModifier = Modifier.weight(1f, fill = false).size(54.dp)
+            if (app != null) {
+                Image(bitmap = app.icon, contentDescription = label, modifier = iconModifier)
+            } else {
+                Icon(Icons.Default.Apps, contentDescription = null, modifier = iconModifier)
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun AppCell(app: AppTile) {
+internal fun AppMenuAnchor(
+    packageName: String,
+    dashboardAction: DashboardMenuAction?,
+    onClick: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
     val context = LocalContext.current
     var showMenu by remember { mutableStateOf(false) }
+    val canShowMenu = packageName.isNotEmpty() || dashboardAction != null
 
-    Column(
-        modifier = Modifier
-            .size(96.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .combinedClickable(
-                onClick = app.launch,
-                onLongClick = {
-                    if (app.packageName.isNotEmpty()) {
-                        showMenu = true
-                    }
-                }
-            )
-            .padding(8.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+    Box(
+        modifier = modifier.combinedClickable(
+            onClick = onClick ?: { showMenu = canShowMenu },
+            onLongClick = if (canShowMenu) ({ showMenu = true }) else null,
+        )
     ) {
-        Image(
-            bitmap = app.icon,
-            contentDescription = app.label,
-            modifier = Modifier.size(54.dp)
-        )
-        Text(
-            text = app.label,
-            style = MaterialTheme.typography.labelSmall,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-
-        DropdownMenu(
-            expanded = showMenu,
-            onDismissRequest = { showMenu = false }
-        ) {
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.app_info)) },
-                onClick = {
-                    showMenu = false
-                    val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                        data = Uri.fromParts("package", app.packageName, null)
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        content()
+        DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+            if (dashboardAction != null) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(dashboardAction.label)) },
+                    onClick = {
+                        showMenu = false
+                        dashboardAction.invoke()
+                    },
+                )
+            }
+            if (packageName.isNotEmpty()) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.app_info)) },
+                    onClick = {
+                        showMenu = false
+                        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                            data = Uri.fromParts("package", packageName, null)
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        context.startActivity(intent)
                     }
-                    context.startActivity(intent)
-                }
-            )
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.uninstall)) },
-                onClick = {
-                    showMenu = false
-                    val intent = Intent(Intent.ACTION_DELETE).apply {
-                        data = Uri.fromParts("package", app.packageName, null)
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.uninstall)) },
+                    onClick = {
+                        showMenu = false
+                        val intent = Intent(Intent.ACTION_DELETE).apply {
+                            data = Uri.fromParts("package", packageName, null)
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        context.startActivity(intent)
                     }
-                    context.startActivity(intent)
-                }
-            )
+                )
+            }
         }
     }
 }

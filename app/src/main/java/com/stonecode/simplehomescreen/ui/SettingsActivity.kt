@@ -99,9 +99,6 @@ fun SettingsScreen(
             SettingsSection(title = stringResource(R.string.settings_appearance_section)) {
                 // Grid columns slider
                 GridColumnsSlider(preferencesStore)
-
-                // Favorites count selector
-                FavoritesCountSelector(preferencesStore)
             }
 
             HorizontalDivider()
@@ -170,44 +167,6 @@ private fun GridColumnsSlider(preferencesStore: PreferencesStore) {
             valueRange = 3f..6f,
             steps = 2
         )
-    }
-}
-
-@Composable
-private fun FavoritesCountSelector(preferencesStore: PreferencesStore) {
-    val options = listOf(4, 8, 12, 16)
-    var selected by remember { mutableStateOf(preferencesStore.favoritesCount) }
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp)
-    ) {
-        Text(
-            text = stringResource(R.string.settings_favorites_count),
-            style = MaterialTheme.typography.bodyLarge
-        )
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(
-            text = stringResource(R.string.settings_favorites_count_desc),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            options.forEach { count ->
-                FilterChip(
-                    selected = selected == count,
-                    onClick = {
-                        selected = count
-                        preferencesStore.favoritesCount = count
-                    },
-                    label = { Text("$count") }
-                )
-            }
-        }
     }
 }
 

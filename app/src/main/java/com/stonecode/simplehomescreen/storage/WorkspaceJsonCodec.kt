@@ -19,7 +19,8 @@ internal class WorkspaceJsonCodec {
                     "componentName" to string(item.appId.componentName),
                     "userSerial" to item.appId.userSerial.toString(),
                     "position" to positionJson(item.position),
-                    "span" to spanJson(item.span)
+                    "span" to spanJson(item.span),
+                    "unplaced" to item.unplaced.toString()
                 )
 
                 is DashboardItem.Widget -> objectJson(
@@ -28,7 +29,8 @@ internal class WorkspaceJsonCodec {
                     "appWidgetId" to item.appWidgetId.toString(),
                     "provider" to (item.provider?.let(::string) ?: "null"),
                     "position" to positionJson(item.position),
-                    "span" to spanJson(item.span)
+                    "span" to spanJson(item.span),
+                    "unplaced" to item.unplaced.toString()
                 )
             }
         }
@@ -105,7 +107,8 @@ internal class WorkspaceJsonCodec {
                     item.requireLong("userSerial")
                 ),
                 position = position,
-                span = span
+                span = span,
+                unplaced = item.boolean("unplaced") == true
             )
 
             "widget" -> DashboardItem.Widget(
@@ -113,7 +116,8 @@ internal class WorkspaceJsonCodec {
                 appWidgetId = item.requireLong("appWidgetId").toInt(),
                 provider = item.string("provider"),
                 position = position,
-                span = span
+                span = span,
+                unplaced = item.boolean("unplaced") == true
             )
 
             else -> throw IllegalArgumentException("Unsupported dashboard item type")
@@ -178,6 +182,7 @@ private sealed interface JsonValue {
     data class ObjectValue(val fields: Map<String, JsonValue>) : JsonValue {
         fun array(key: String) = fields[key] as? ArrayValue
         fun string(key: String) = (fields[key] as? StringValue)?.value
+        fun boolean(key: String) = (fields[key] as? BooleanValue)?.value
         fun long(key: String) = (fields[key] as? NumberValue)?.raw?.toLongOrNull()
         fun requireString(key: String) = string(key)
             ?: throw IllegalArgumentException("Missing or invalid $key")

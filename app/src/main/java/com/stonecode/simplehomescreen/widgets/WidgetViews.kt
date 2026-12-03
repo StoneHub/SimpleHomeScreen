@@ -1,7 +1,6 @@
 package com.stonecode.simplehomescreen.widgets
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 
@@ -11,6 +10,5 @@ fun WidgetTile(
     appWidgetId: Int,
     modifier: Modifier = Modifier
 ) {
-    val hostView = remember(appWidgetId) { controller.createHostView(appWidgetId) }
-    AndroidView(factory = { hostView }, modifier = modifier)
+    AndroidView(factory = { controller.createHostView(appWidgetId) }, modifier = modifier)
 }

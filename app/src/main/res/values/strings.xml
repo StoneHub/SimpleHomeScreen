@@ -2,6 +2,13 @@
     <string name="app_name">Simple Home</string>
     <string name="settings_name">Simple Home Settings</string>
     <string name="home_add_widget">Add widget</string>
+    <string name="dashboard">Dashboard</string>
+    <string name="dashboard_add_app">Add to dashboard</string>
+    <string name="dashboard_remove_app">Remove from dashboard</string>
+    <string name="dashboard_full">No room on dashboard</string>
+    <string name="dashboard_unplaced">Unplaced items</string>
+    <string name="dashboard_widget">Widget</string>
+    <string name="widget_add_failed">Could not add widget</string>
     <string name="usage_access_prompt_title">Grant usage access</string>
     <string name="usage_access_prompt_message">Allow Simple Home to learn which apps you open most often.</string>
     <string name="usage_access_open_settings">Open settings</string>
@@ -34,7 +41,6 @@
     <string name="remove_widget">Remove widget</string>
 
     <!-- Categories -->
-    <string name="category_favorites">Favorites</string>
     <string name="category_games">Games</string>
     <string name="category_professional">Professional &amp; Banking</string>
     <string name="category_my_apps">My Apps</string>
@@ -45,8 +51,6 @@
     <string name="settings_appearance_section">Appearance</string>
     <string name="settings_grid_columns">Grid columns</string>
     <string name="settings_grid_columns_desc">Number of columns in the app grid</string>
-    <string name="settings_favorites_count">Favorites count</string>
-    <string name="settings_favorites_count_desc">Number of apps on the Favorites page</string>
     <string name="settings_categories_section">Categories</string>
     <string name="settings_category_visibility">Show/hide category pages</string>
 

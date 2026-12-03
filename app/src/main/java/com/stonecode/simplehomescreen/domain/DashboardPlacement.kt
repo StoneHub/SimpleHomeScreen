@@ -45,14 +45,14 @@ sealed interface DashboardItem {
     data class Widget(
         override val id: String,
         val appWidgetId: Int,
-        val providerComponentName: String,
+        val providerComponentName: String?,
         override val position: GridPosition,
         override val span: GridSpan,
     ) : DashboardItem {
         init {
             require(id.isNotBlank()) { "Dashboard item id must not be blank" }
             require(appWidgetId >= 0) { "appWidgetId must not be negative" }
-            require(providerComponentName.isNotBlank()) { "providerComponentName must not be blank" }
+            require(providerComponentName == null || providerComponentName.isNotBlank()) { "providerComponentName must not be blank" }
         }
 
         override fun withPlacement(position: GridPosition, span: GridSpan): DashboardItem =

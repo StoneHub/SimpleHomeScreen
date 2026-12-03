@@ -1,11 +1,9 @@
 package com.stonecode.simplehomescreen.storage
 
-import android.content.ComponentName
 import android.content.Context
 import com.stonecode.simplehomescreen.domain.AppId
 import com.stonecode.simplehomescreen.domain.CategoryId
 import com.stonecode.simplehomescreen.domain.DefaultCategories
-import com.stonecode.simplehomescreen.ui.WidgetTileState
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.file.AtomicMoveNotSupportedException
@@ -33,12 +31,14 @@ sealed interface DashboardItem {
     val id: String
     val position: GridPosition
     val span: GridSpan
+    val unplaced: Boolean
 
     data class AppShortcut(
         override val id: String,
         val appId: StoredAppId,
         override val position: GridPosition,
-        override val span: GridSpan = GridSpan(1, 1)
+        override val span: GridSpan = GridSpan(1, 1),
+        override val unplaced: Boolean = false
     ) : DashboardItem
 
     data class Widget(
@@ -46,7 +46,8 @@ sealed interface DashboardItem {
         val appWidgetId: Int,
         val provider: String?,
         override val position: GridPosition,
-        override val span: GridSpan
+        override val span: GridSpan,
+        override val unplaced: Boolean = false
     ) : DashboardItem
 }
 
@@ -62,7 +63,7 @@ data class Workspace(
     }
 
     internal fun categoryOverrideFor(appId: AppId): CategoryId? {
-        val savedId = categoryOverrides[StoredAppId(appId.componentName, appId.userSerial)]
+        val savedId = categoryOverrides[appId.toStoredAppId()]
         // Keep unrecognized IDs on disk without hiding their apps from the built-in pages.
         return DefaultCategories.all.firstOrNull { it.id.value == savedId }?.id
     }
@@ -216,45 +217,10 @@ class WorkspaceFileStore internal constructor(
     }
 }
 
-/** Compatibility shape for the prototype UI while it migrates to [Workspace]. */
-data class WorkspaceSnapshot(
-    val widgets: List<WidgetTileState> = emptyList()
-)
-
 class WorkspaceStore(context: Context) {
     private val store = WorkspaceFileStore(File(context.filesDir, WorkspaceFileStore.FILE_NAME))
 
     fun loadWorkspace(): WorkspaceLoadResult = store.load()
 
     fun saveWorkspace(workspace: Workspace): WorkspaceSaveResult = store.save(workspace)
-
-    @Deprecated("Use loadWorkspace() and handle recovery states explicitly")
-    fun load(): WorkspaceSnapshot {
-        val workspace = (store.load() as? WorkspaceLoadResult.Loaded)?.workspace
-            ?: return WorkspaceSnapshot()
-        return WorkspaceSnapshot(
-            widgets = workspace.dashboardItems.filterIsInstance<DashboardItem.Widget>().map { widget ->
-                WidgetTileState(
-                    appWidgetId = widget.appWidgetId,
-                    provider = widget.provider?.let(ComponentName::unflattenFromString)
-                )
-            }
-        )
-    }
-
-    @Deprecated("Use saveWorkspace() and inspect its result")
-    fun save(snapshot: WorkspaceSnapshot) {
-        val existing = (store.load() as? WorkspaceLoadResult.Loaded)?.workspace ?: Workspace()
-        val nonWidgetItems = existing.dashboardItems.filterNot { it is DashboardItem.Widget }
-        val widgets = snapshot.widgets.mapIndexed { index, widget ->
-            DashboardItem.Widget(
-                id = "widget:${widget.appWidgetId}",
-                appWidgetId = widget.appWidgetId,
-                provider = widget.provider?.flattenToString(),
-                position = GridPosition(page = 0, column = 0, row = index * 2),
-                span = GridSpan(columns = 2, rows = 2)
-            )
-        }
-        store.save(existing.copy(dashboardItems = nonWidgetItems + widgets))
-    }
 }

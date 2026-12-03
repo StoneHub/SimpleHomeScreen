@@ -2,7 +2,6 @@ package com.stonecode.simplehomescreen.ui
 
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -33,14 +32,15 @@ val EmptyBitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888).asImageBitm
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AppDrawer(
+internal fun AppDrawer(
     visible: Boolean,
     apps: List<AppTile>,
     searchQuery: String,
     searchResults: List<AppTile>,
     onDismiss: () -> Unit,
     onSearchQueryChange: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    dashboardAction: (AppTile) -> DashboardMenuAction? = { null },
 ) {
     if (!visible) return
 
@@ -100,6 +100,7 @@ fun AppDrawer(
                 // Grouped app list with sections
                 AppListWithSections(
                     apps = displayApps,
+                    dashboardAction = dashboardAction,
                     showSections = searchQuery.isBlank(),
                     onAppClick = { app ->
                         app.launch()
@@ -179,7 +180,8 @@ private fun AppListWithSections(
     apps: List<AppTile>,
     showSections: Boolean,
     onAppClick: (AppTile) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    dashboardAction: (AppTile) -> DashboardMenuAction? = { null },
 ) {
     val orderedApps = if (showSections) apps.sortedBy { it.label.lowercase() } else apps
     LazyVerticalGrid(
@@ -195,6 +197,7 @@ private fun AppListWithSections(
         ) { app ->
             DrawerAppItem(
                 app = app,
+                dashboardAction = dashboardAction(app),
                 onClick = { onAppClick(app) }
             )
         }
@@ -244,34 +247,36 @@ private fun SectionHeaderPreview() {
 private fun DrawerAppItem(
     app: AppTile,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    dashboardAction: DashboardMenuAction? = null,
 ) {
-    Column(
-        modifier = modifier
-            .widthIn(min = 80.dp)
-            .clickable(onClick = onClick)
-            .padding(6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+    AppMenuAnchor(
+        packageName = app.packageName,
+        dashboardAction = dashboardAction,
+        onClick = onClick,
+        modifier = modifier.widthIn(min = 80.dp),
     ) {
-        Image(
-            bitmap = app.icon,
-            contentDescription = app.label,
-            modifier = Modifier
-                .size(52.dp)
-                .clip(RoundedCornerShape(12.dp))
-        )
-        Text(
-            text = app.label,
-            style = MaterialTheme.typography.labelMedium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth()
-        )
+        Column(
+            modifier = Modifier.padding(6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Image(
+                bitmap = app.icon,
+                contentDescription = app.label,
+                modifier = Modifier.size(52.dp).clip(RoundedCornerShape(12.dp))
+            )
+            Text(
+                text = app.label,
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
     }
 }
-
 
 @Preview
 @Composable

@@ -24,10 +24,6 @@ class PreferencesStore(context: Context) {
         get() = prefs.getInt(KEY_GRID_COLUMNS, DEFAULT_GRID_COLUMNS)
         set(value) = prefs.edit().putInt(KEY_GRID_COLUMNS, value.coerceIn(3, 6)).apply()
 
-    var favoritesCount: Int
-        get() = prefs.getInt(KEY_FAVORITES_COUNT, DEFAULT_FAVORITES_COUNT)
-        set(value) = prefs.edit().putInt(KEY_FAVORITES_COUNT, value).apply()
-
     var onboardingCompleted: Boolean
         get() = prefs.getBoolean(KEY_ONBOARDING_COMPLETED, false)
         set(value) = prefs.edit().putBoolean(KEY_ONBOARDING_COMPLETED, value).apply()
@@ -46,12 +42,10 @@ class PreferencesStore(context: Context) {
 
     companion object {
         private const val KEY_GRID_COLUMNS = "grid_columns"
-        private const val KEY_FAVORITES_COUNT = "favorites_count"
         private const val KEY_HIDDEN_CATEGORIES = "hidden_categories"
         private const val KEY_ONBOARDING_COMPLETED = "onboarding_completed"
 
         const val DEFAULT_GRID_COLUMNS = 5
-        const val DEFAULT_FAVORITES_COUNT = 10
     }
 }
 
