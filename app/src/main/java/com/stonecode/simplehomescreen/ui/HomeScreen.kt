@@ -10,38 +10,26 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.ActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.mandatorySystemGestures
-import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Widgets
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.ScrollableTabRow
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -50,13 +38,15 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import com.stonecode.simplehomescreen.storage.NavigationLayout
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
@@ -67,10 +57,19 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.stonecode.simplehomescreen.R
+import com.stonecode.simplehomescreen.storage.DashboardEdit
 import com.stonecode.simplehomescreen.storage.DashboardItem
+import com.stonecode.simplehomescreen.storage.dashboardPageCount
 import com.stonecode.simplehomescreen.storage.toStoredAppId
 import com.stonecode.simplehomescreen.widgets.WidgetController
 import kotlinx.coroutines.launch
+import androidx.compose.animation.Crossfade
+import com.stonecode.simplehomescreen.domain.AppSortMode
+import kotlin.math.roundToInt
+import com.stonecode.simplehomescreen.domain.CategoryId
+
+private const val MIN_CATEGORY_WIDGET_DP = 72
+private const val MAX_CATEGORY_WIDGET_DP = 420
 
 @Composable
 fun HomeScreen(
@@ -81,12 +80,9 @@ fun HomeScreen(
     viewModel: HomeViewModel = viewModel()
 ) {
     val state by viewModel.state.collectAsState()
+    val preferences by viewModel.preferencesStore.preferences.collectAsState()
     val context = LocalContext.current
     val editingDashboard = state.dashboardDraft != null
-
-    BackHandler(enabled = state.drawerOpen || editingDashboard) {
-        if (state.drawerOpen) viewModel.onDrawerToggle(false) else viewModel.cancelDashboardEdit()
-    }
 
     if (!state.onboardingCompleted && !state.loading && state.apps.isNotEmpty()) {
         AlertDialog(
@@ -111,7 +107,6 @@ fun HomeScreen(
 
     val density = LocalDensity.current
     val screenWidth = LocalConfiguration.current.screenWidthDp.dp
-    val drawerDragThresholdPx = with(density) { 56.dp.toPx() }
     var pagerSize by remember { mutableStateOf(IntSize.Zero) }
 
     fun showMessage(message: Int) {
@@ -145,6 +140,12 @@ fun HomeScreen(
     }
 
     fun removeDashboardItem(item: DashboardItem) {
+        if (editingDashboard && item is DashboardItem.Widget) {
+            if (!viewModel.stageWidgetRemoval(item.id)) {
+                showMessage(R.string.dashboard_invalid_drop)
+            }
+            return
+        }
         val status = viewModel.onDashboardItemRemoved(item.id)
         if (status == DashboardEditStatus.SAVED && item is DashboardItem.Widget) {
             widgetController.deleteId(item.appWidgetId)
@@ -153,10 +154,13 @@ fun HomeScreen(
     }
 
     val pendingWidgetId = rememberSaveable { mutableIntStateOf(AppWidgetManager.INVALID_APPWIDGET_ID) }
+    // Null places the pending widget on the dashboard; otherwise on that category page.
+    var pendingWidgetCategory by rememberSaveable { mutableStateOf<String?>(null) }
 
     fun finishPending(keepWidget: Boolean = false) {
         val id = pendingWidgetId.intValue
         pendingWidgetId.intValue = AppWidgetManager.INVALID_APPWIDGET_ID
+        pendingWidgetCategory = null
         if (!keepWidget && id != AppWidgetManager.INVALID_APPWIDGET_ID) {
             widgetController.deleteId(id)
         }
@@ -179,6 +183,17 @@ fun HomeScreen(
         if (info == null) {
             finishPending()
             showMessage(R.string.widget_add_failed)
+            return
+        }
+        pendingWidgetCategory?.let { category ->
+            // Provider XML uses dp; AppWidgetManager returns the resolved pixel dimensions.
+            val heightDp = with(density) { info.minHeight.toDp().value.roundToInt() }
+                .coerceIn(MIN_CATEGORY_WIDGET_DP, MAX_CATEGORY_WIDGET_DP)
+            val status = viewModel.onCategoryWidgetPlaced(
+                CategoryId(category), id, info.provider.flattenToString(), heightDp,
+            )
+            finishPending(keepWidget = status == DashboardEditStatus.SAVED)
+            reportEdit(status)
             return
         }
         val columns = viewModel.state.value.columns
@@ -237,10 +252,11 @@ fun HomeScreen(
         )
     }
 
-    fun startWidgetPicker() {
+    fun startWidgetPicker(category: CategoryId? = null) {
         if (pendingWidgetId.intValue != AppWidgetManager.INVALID_APPWIDGET_ID) return
         val id = widgetController.allocateId()
         pendingWidgetId.intValue = id
+        pendingWidgetCategory = category?.value
         launchWidgetActivity {
             pickLauncher.launch(Intent(AppWidgetManager.ACTION_APPWIDGET_PICK).apply {
                 putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
@@ -248,35 +264,41 @@ fun HomeScreen(
         }
     }
 
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-    ) {
-        Scaffold(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background),
-            floatingActionButton = {
-                if (!editingDashboard) Column(
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    // Settings FAB
-                    FloatingActionButton(
-                        onClick = {
-                            val intent = Intent(context, SettingsActivity::class.java)
-                            context.startActivity(intent)
-                        }
-                    ) {
-                        Icon(Icons.Default.Settings, contentDescription = "Settings")
-                    }
-                    // Widget FAB
-                    FloatingActionButton(onClick = { startWidgetPicker() }) {
-                        Icon(Icons.Default.Widgets, contentDescription = stringResource(R.string.home_add_widget))
-                    }
-                }
-            },
-            containerColor = MaterialTheme.colorScheme.background
-        ) { padding ->
+    val savedPageCount = dashboardPageCount(state.dashboardItems)
+    val dashboardPages = maxOf(savedPageCount, dashboardPageCount(state.dashboardDraft.orEmpty()))
+    val categories = state.categoryPages
+    val pageCount = dashboardPages + categories.size
+    val pagerState = rememberPagerState(
+        initialPage = state.currentPage.coerceIn(0, pageCount - 1),
+        pageCount = { pageCount },
+    )
+    val scope = rememberCoroutineScope()
+    val currentPage = pagerState.currentPage.coerceIn(0, pageCount - 1)
+    val categoryIndex = currentPage - dashboardPages
+
+    @Composable
+    fun dashboardTitle(page: Int): String = state.dashboardPageNames[page]
+        ?: if (dashboardPages > 1) {
+            stringResource(R.string.dashboard_page_number, page + 1)
+        } else {
+            stringResource(R.string.dashboard)
+        }
+
+    fun cancelEdit() {
+        pagerState.requestScrollToPage(currentPage.coerceAtMost(savedPageCount - 1))
+        viewModel.cancelDashboardEdit()
+    }
+
+    BackHandler(enabled = state.drawerOpen || editingDashboard) {
+        if (state.drawerOpen) viewModel.onDrawerToggle(false) else cancelEdit()
+    }
+
+    fun openSettings() {
+        context.startActivity(Intent(context, SettingsActivity::class.java))
+    }
+
+    PolarizedAcrylicBackdrop(modifier = modifier) {
+        Scaffold(containerColor = Color.Transparent) { padding ->
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -336,12 +358,6 @@ fun HomeScreen(
                     )
                 }
 
-                val pagerState = rememberPagerState(
-                    initialPage = state.currentPage.coerceIn(state.activePages.indices),
-                    pageCount = { state.activePages.size }
-                )
-                val scope = rememberCoroutineScope()
-
                 // Sync pager -> viewModel
                 LaunchedEffect(pagerState) {
                     snapshotFlow { pagerState.currentPage }.collect { page ->
@@ -349,91 +365,136 @@ fun HomeScreen(
                     }
                 }
 
-                ScrollableTabRow(
-                    selectedTabIndex = pagerState.currentPage.coerceIn(state.activePages.indices),
-                    modifier = Modifier.fillMaxWidth(),
-                    edgePadding = 16.dp
-                ) {
-                    state.activePages.forEachIndexed { index, pageInfo ->
-                        Tab(
-                            selected = pagerState.currentPage == index,
-                            onClick = { scope.launch { pagerState.animateScrollToPage(index) } },
-                            enabled = !editingDashboard,
-                            text = { Text(pageInfo.title) }
-                        )
-                    }
+                // Every page shows its title: a dashboard page's saved name, or its category.
+                Crossfade(
+                    targetState = if (categoryIndex >= 0) categories[categoryIndex].title else dashboardTitle(currentPage),
+                    label = "pageTitle",
+                ) { title ->
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleLarge,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
                 }
 
                 HorizontalPager(
                     state = pagerState,
                     userScrollEnabled = !editingDashboard,
+                    key = { page -> categories.getOrNull(page - dashboardPages)?.category?.value ?: page },
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
                         .onSizeChanged { pagerSize = it }
                 ) { page ->
-                    if (page == 0) {
+                    if (page < dashboardPages) {
                         DashboardPage(
                             state = state,
+                            page = page,
+                            pageCount = dashboardPages,
+                            onPageSelected = { pagerState.requestScrollToPage(it) },
                             controller = widgetController,
                             onRemove = ::removeDashboardItem,
+                            onAddWidget = { startWidgetPicker() },
                             onEdit = viewModel::startDashboardEdit,
-                            onDone = { reportEdit(viewModel.finishDashboardEdit()) },
-                            onCancel = viewModel::cancelDashboardEdit,
+                            onDone = {
+                                val before = state.dashboardItems.filterIsInstance<DashboardItem.Widget>()
+                                val status = viewModel.finishDashboardEdit()
+                                if (status == DashboardEditStatus.SAVED) {
+                                    val savedState = viewModel.state.value
+                                    val retained = (savedState.dashboardItems + savedState.unplacedDashboardItems)
+                                        .map { it.id }.toSet()
+                                    before.filterNot { it.id in retained }.forEach {
+                                        widgetController.deleteId(it.appWidgetId)
+                                    }
+                                }
+                                val lastPage = dashboardPageCount(viewModel.state.value.dashboardItems) - 1
+                                if (currentPage > lastPage) pagerState.requestScrollToPage(lastPage)
+                                reportEdit(status)
+                            },
+                            onCancel = ::cancelEdit,
                             canStage = viewModel::canStageDashboardEdit,
-                            onStage = viewModel::stageDashboardEdit,
+                            onStage = { id, edit ->
+                                val staged = viewModel.stageDashboardEdit(id, edit)
+                                if (staged && edit is DashboardEdit.MoveToPage) {
+                                    pagerState.requestScrollToPage(edit.page)
+                                }
+                                staged
+                            },
                             onRejected = { showMessage(R.string.dashboard_invalid_drop) },
+                            pageName = state.dashboardPageNames[page].orEmpty(),
+                            onRename = { name -> reportEdit(viewModel.renameDashboardPage(page, name)) },
+                            onAutoSort = { mode ->
+                                val usageBased = mode != AppSortMode.ALPHABETICAL && mode != AppSortMode.ICON_COLOR
+                                if (usageBased && state.showUsageAccessPrompt) {
+                                    showMessage(R.string.sort_needs_usage_access)
+                                }
+                                if (!viewModel.autoSortDashboardPage(page, mode)) {
+                                    showMessage(R.string.dashboard_invalid_drop)
+                                }
+                            },
                         )
                     } else {
-                        val category = state.activePages.getOrNull(page)?.category
-                        val appsForPage = category?.let(state.categorizedApps::get).orEmpty()
-                        LazyVerticalGrid(
-                            columns = GridCells.Fixed(state.columns),
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(16.dp)
-                        ) {
-                            items(appsForPage, key = { it.key }) { app ->
-                                AppCell(app, dashboardAction = dashboardAction(app))
-                            }
-                        }
+                        val category = categories.getOrNull(page - dashboardPages)?.category
+                        CategoryPage(
+                            apps = category?.let(state.categorizedApps::get).orEmpty(),
+                            widgets = category?.let(state.categoryWidgets::get).orEmpty(),
+                            columns = state.columns,
+                            controller = widgetController,
+                            dashboardAction = ::dashboardAction,
+                            onAddWidget = { startWidgetPicker(category) },
+                            onRemoveWidget = { widget ->
+                                val status = viewModel.onCategoryWidgetRemoved(widget.id)
+                                if (status == DashboardEditStatus.SAVED) widgetController.deleteId(widget.appWidgetId)
+                                reportEdit(status)
+                            },
+                        )
                     }
                 }
 
-                PageIndicator(
-                    pageCount = state.activePages.size,
-                    currentPage = pagerState.currentPage.coerceIn(state.activePages.indices),
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
-                )
-            }
-        }
+                if (preferences.navigationLayout == NavigationLayout.MINIMAL) {
+                    PageIndicator(
+                        pageCount = if (editingDashboard) dashboardPages else pageCount,
+                        currentPage = currentPage,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                    )
+                }
+                if (!editingDashboard) {
+                    TextButton(
+                        onClick = { viewModel.onDrawerToggle(true) },
+                        modifier = Modifier.align(Alignment.CenterHorizontally).height(48.dp)
+                            .pointerInput(Unit) {
+                                var distance = 0f
+                                detectVerticalDragGestures(
+                                    onDragStart = { distance = 0f },
+                                    onVerticalDrag = { _, amount -> distance -= amount },
+                                    onDragEnd = {
+                                        if (distance >= 24.dp.toPx()) viewModel.onDrawerToggle(true)
+                                    },
+                                )
+                            },
+                    ) { Text(stringResource(R.string.drawer_all_apps)) }
+                } else {
+                    Spacer(Modifier.height(48.dp))
+                }
 
-        if (!editingDashboard) {
-            var drawerDragDistance by remember { mutableStateOf(0f) }
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    // Sit above the system gesture area, which never delivers its swipes to the app.
-                    .windowInsetsPadding(WindowInsets.mandatorySystemGestures.only(WindowInsetsSides.Bottom))
-                    .height(32.dp)
-                    .pointerInput(drawerDragThresholdPx) {
-                        detectVerticalDragGestures(
-                            onDragStart = { drawerDragDistance = 0f },
-                            onVerticalDrag = { _, dragAmount ->
-                                if (dragAmount < 0) drawerDragDistance -= dragAmount
-                            },
-                            onDragEnd = {
-                                if (drawerDragDistance >= drawerDragThresholdPx) {
-                                    viewModel.onDrawerToggle(true)
-                                }
-                                drawerDragDistance = 0f
-                            },
-                            onDragCancel = { drawerDragDistance = 0f }
-                        )
+                if (preferences.navigationLayout == NavigationLayout.CATEGORY_STRIP) {
+                    val selected = (categoryIndex + 1).coerceAtLeast(0)
+                    val dashboardLabel = stringResource(R.string.dashboard)
+                    val entries = remember(categories, dashboardLabel) {
+                        listOf(StripEntry(dashboardLabel, DashboardStripIcon)) +
+                            categories.map { StripEntry(it.title, categoryIcon(it.category)) }
                     }
-            )
+                    CategoryStrip(
+                        entries = entries,
+                        selected = selected,
+                        enabled = !editingDashboard,
+                        onSelect = { index ->
+                            val target = if (index == 0) 0 else dashboardPages + index - 1
+                            scope.launch { pagerState.animateScrollToPage(target) }
+                        },
+                    )
+                }
+            }
         }
 
         // App Drawer
@@ -444,6 +505,14 @@ fun HomeScreen(
             searchResults = state.searchResults,
             onDismiss = { viewModel.onDrawerToggle(false) },
             onSearchQueryChange = { query -> viewModel.onSearchQueryChange(query) },
+            onOpenSettings = ::openSettings,
+            onEditDashboard = if (state.dashboardItems.isEmpty()) null else ({
+                scope.launch {
+                    if (categoryIndex >= 0) pagerState.scrollToPage(0)
+                    viewModel.startDashboardEdit()
+                }
+            }),
+            onAddWidget = { startWidgetPicker() },
             dashboardAction = ::dashboardAction
         )
     }

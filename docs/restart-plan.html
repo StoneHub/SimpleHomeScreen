@@ -102,9 +102,10 @@
     <h1>An honest restart, with proof at every gate.</h1>
     <p class="lead">Keep the useful Android shell. Rebuild the launcher’s workspace, state, categorization, widgets, and interaction model around the product Monroe actually wants.</p>
     <div class="meta">
-      <span class="pill">Reviewed 2026-07-13</span>
+      <span class="pill">Reviewed 2026-12-04</span>
       <span class="pill">Android 13+</span>
       <span class="pill">Dashboard-first</span>
+      <span class="pill">Polarized acrylic</span>
       <span class="pill">Device-verified</span>
     </div>
   </header>
@@ -144,7 +145,7 @@
       <div class="grid">
         <article class="card"><span class="status keep">Preserve provisionally</span><ul><li>Single Android app module</li><li>HOME and Settings entry points</li><li><code>LauncherApps</code> adapter concept</li><li>Icon-cache concept</li><li><code>AppWidgetHost</code> concept</li><li><code>RoleManager</code> integration</li><li>Package/application identity</li></ul></article>
         <article class="card"><span class="status restart">Rewrite</span><ul><li>Domain types and repositories</li><li>Refresh and usage-ranking pipeline</li><li>Categorization and overrides</li><li>Versioned workspace persistence</li><li>Preferences and active UI state</li><li>Home, dashboard, drawer, settings</li><li>Widget lifecycle and restoration</li></ul></article>
-        <article class="card"><span class="status gate">Retire</span><ul><li>Category-first permanent tabs</li><li>Inferred “Favorites” language</li><li>Full-width widget card stack</li><li>Permanent developer FAB stack</li><li>Root notification reflection gesture</li><li>Global Back consumption</li><li>Unversioned widget-only schema</li></ul></article>
+        <article class="card"><span class="status gate">Retire</span><ul><li>Heavy permanent tab bar (replaced by Settings-selectable Minimal or translucent Category Strip)</li><li>Inferred “Favorites” language</li><li>Full-width widget card stack</li><li>Permanent developer FAB stack</li><li>Root notification reflection gesture</li><li>Global Back consumption</li><li>Unversioned widget-only schema</li></ul></article>
       </div>
     </section>
 
@@ -197,7 +198,7 @@
           <tr><td>4</td><td>Apps, categories, profiles, ranking</td><td>Emulator verified; phone verification pending</td><td>2026-12-02, debug: <code>ANDROID_HOME=$HOME/Library/Android/sdk sh gradlew testDebugUnitTest assembleDebug</code>, 26 tests passed. API 37 emulator: Drive, Calendar and Chrome under Tools, Gmail under Communication; with usage access on, Favorites and each category lead with the most-used apps. Before and after: <code>docs/evidence/2026-12-02-home-on-domain-engines.png</code>.</td></tr>
           <tr><td>5</td><td>Dashboard editing</td><td>Pin/remove emulator verified; move/resize built and unit-tested</td><td>2026-12-02, debug: <code>ANDROID_HOME=$HOME/Library/Android/sdk sh gradlew testDebugUnitTest assembleDebug</code> succeeded; all 35 unit tests passed (26 existing, 9 new). Covers pin/remove, full-grid rejection, saved positions and spans, profile identity, and legacy repair. API 37 emulator: pinned from a category page and from the drawer, removed, added and configured a clock widget, layout survived a restart, a 21st cell was refused with a message. Before and after: <code>docs/evidence/2026-12-02-dashboard-page.png</code>. 2026-12-03, debug: the same command succeeded; all 41 unit tests passed (35 existing, 6 new). Covers move and resize, rejected drops, cancellation, save failure, stale drafts, and save/reload of exact cell positions and spans. Move/resize gestures and widget redraw have not been verified on an emulator or phone.</td></tr>
           <tr><td>6</td><td>Widget lifecycle</td><td>Not started</td><td>Record providers and every cancel/failure path.</td></tr>
-          <tr><td>7</td><td>Integrated launcher</td><td>Not started</td><td>Record onboarding, navigation, settings, recovery, reboot.</td></tr>
+          <tr><td>7</td><td>Integrated launcher</td><td>Phase A debug smoke passed; phone acceptance pending</td><td>2026-12-04: <code>testDebugUnitTest lintDebug assembleDebug</code> passed (44 tests). Installed debug APK on the Android 17 emulator; verified the wallpaper-backed Home, both navigation layouts, and the All Apps → Settings → Home path. Verified the widget removal control is shown in edit mode and the existing clock remains after Cancel. Phone checks still needed for blur fallback, wallpaper contrast, and launcher behavior. Public README and CI configuration are local branch changes. Follow-up: long-press empty Dashboard space or use All Apps → Dashboard actions to edit or add a widget. Debug checks passed; emulator verified both edit entry points and opening/canceling the widget picker. Cross-page app drops target adjacent Dashboard pages only; categories are unchanged. The edit draft creates a new trailing page only when an app is dropped there and persists it only on Done. Category Strip uses a scrollable bottom shortcut bar. Debug replay: <code>./gradlew testDebugUnitTest --tests "*DashboardEditSessionTest"</code> checks new-page persistence, return moves, and full-page rejection. The full suite passed 46 tests, lint, and assembly. Android 17 emulator: dragged Messages to Dashboard 2, verified Cancel returned it to Dashboard 1, then repeated with Done and relaunched to verify persistence. With Category Strip enabled, tapped Tools from the bottom bar, scrolled back to Dashboard, and swiped to Dashboard 2. Physical-device acceptance is pending.</td></tr>
           <tr><td>8</td><td>Installed release smoke</td><td>Not started</td><td>Record resolved build product, installed artifact, and device result.</td></tr>
         </tbody>
       </table></div>
@@ -207,10 +208,13 @@
       <h2>Defaults locked for implementation</h2>
       <div class="card full"><ul>
         <li>Android 13/API 33 minimum; compile and target SDK 36.</li>
+        <li>Live system wallpaper shown behind a two-layer polarized acrylic backdrop with Light/Dark and Dynamic Color support.</li>
+        <li>Navigation layout is user-selectable in Settings: Minimal header + dots or Category Strip with bottom shortcuts.</li>
         <li>Local deterministic categorization; manual overrides always win.</li>
         <li>Usage ranking affects category order only; dashboard placement is never automatic.</li>
         <li>Full dashboard grid editing and complete widgets are V1 requirements.</li>
         <li>The HOME role follows a guided preview and explicit user action.</li>
+        <li>Treat quality, branding, and public repo surfaces as ship-ready at all times.</li>
         <li>Android Studio and Monroe’s physical device are the visual and installation authority.</li>
         <li>No failed workflow, provenance, build, persistence, or device gate is bypassed silently.</li>
       </ul></div>

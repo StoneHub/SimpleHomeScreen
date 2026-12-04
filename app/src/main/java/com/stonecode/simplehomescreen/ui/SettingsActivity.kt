@@ -1,15 +1,19 @@
 package com.stonecode.simplehomescreen.ui
 
-import android.app.role.RoleManager
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import com.stonecode.simplehomescreen.ui.theme.SimpleHomeTheme
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.semantics.Role
+import com.stonecode.simplehomescreen.storage.NavigationLayout
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -32,13 +36,20 @@ import com.stonecode.simplehomescreen.domain.DefaultCategories
 import com.stonecode.simplehomescreen.storage.PreferencesStore
 
 class SettingsActivity : ComponentActivity() {
+    private val defaultLauncher = DefaultLauncherRequest(this)
+
+    private val preferencesStore by lazy { PreferencesStore(this) }
+
+    override fun onDestroy() {
+        preferencesStore.close()
+        super.onDestroy()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        val preferencesStore = PreferencesStore(this)
         setContent {
-            MaterialTheme {
+            SimpleHomeTheme {
                 SettingsScreen(
                     preferencesStore = preferencesStore,
                     onSetAsDefaultLauncher = { requestDefaultLauncher() },
@@ -49,17 +60,7 @@ class SettingsActivity : ComponentActivity() {
         }
     }
 
-    private fun requestDefaultLauncher() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val roleManager = getSystemService(RoleManager::class.java)
-            if (roleManager != null && roleManager.isRoleAvailable(RoleManager.ROLE_HOME)) {
-                val intent = roleManager.createRequestRoleIntent(RoleManager.ROLE_HOME)
-                startActivity(intent)
-            }
-        } else {
-            startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
-        }
-    }
+    private fun requestDefaultLauncher() = defaultLauncher.request()
 
     private fun openAppInfo() {
         val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
@@ -97,6 +98,7 @@ fun SettingsScreen(
         ) {
             // Appearance Section
             SettingsSection(title = stringResource(R.string.settings_appearance_section)) {
+                NavigationLayoutOptions(preferencesStore)
                 // Grid columns slider
                 GridColumnsSlider(preferencesStore)
             }
@@ -134,6 +136,32 @@ fun SettingsScreen(
                     subtitle = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
                     onClick = null
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun NavigationLayoutOptions(preferencesStore: PreferencesStore) {
+    val preferences by preferencesStore.preferences.collectAsState()
+    Column(Modifier.selectableGroup().padding(horizontal = 16.dp)) {
+        Text(stringResource(R.string.settings_navigation_layout))
+        NavigationLayout.entries.forEach { layout ->
+            val selected = layout == preferences.navigationLayout
+            val label = when (layout) {
+                NavigationLayout.MINIMAL -> R.string.settings_layout_minimal
+                NavigationLayout.CATEGORY_STRIP -> R.string.settings_layout_category_strip
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(
+                    selected = selected,
+                    role = Role.RadioButton,
+                    onClick = { preferencesStore.navigationLayout = layout },
+                ),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RadioButton(selected = selected, onClick = null)
+                Text(stringResource(label), Modifier.padding(start = 12.dp))
             }
         }
     }

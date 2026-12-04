@@ -51,10 +51,22 @@ sealed interface DashboardItem {
     ) : DashboardItem
 }
 
+/** A widget stacked full-width above the apps on one category page. */
+data class CategoryWidget(
+    val id: String,
+    val appWidgetId: Int,
+    val provider: String?,
+    val categoryId: String,
+    val heightDp: Int
+)
+
 data class Workspace(
     val schemaVersion: Int = CURRENT_SCHEMA_VERSION,
     val dashboardItems: List<DashboardItem> = emptyList(),
-    val categoryOverrides: Map<StoredAppId, String> = emptyMap()
+    val categoryOverrides: Map<StoredAppId, String> = emptyMap(),
+    val categoryWidgets: List<CategoryWidget> = emptyList(),
+    /** User-chosen dashboard page names, keyed by page index. Unnamed pages are absent. */
+    val dashboardPageNames: Map<Int, String> = emptyMap()
 ) {
     init {
         require(schemaVersion == CURRENT_SCHEMA_VERSION) {

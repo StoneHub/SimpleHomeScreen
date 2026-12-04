@@ -4,47 +4,115 @@ import android.content.Context
 import android.content.SharedPreferences
 import com.stonecode.simplehomescreen.domain.CategoryId
 import com.stonecode.simplehomescreen.domain.DefaultCategories
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+enum class NavigationLayout(val storageKey: String) {
+    MINIMAL("minimal"),
+    CATEGORY_STRIP("category_strip"),
+}
+
+data class LauncherPreferences(
+    val gridColumns: Int = PreferencesStore.DEFAULT_GRID_COLUMNS,
+    val hiddenCategoryIds: Set<String> = emptySet(),
+    val navigationLayout: NavigationLayout = NavigationLayout.MINIMAL,
+    val usagePromptDismissed: Boolean = false,
+    val onboardingCompleted: Boolean = false,
+) {
+    fun isCategoryVisible(categoryId: CategoryId): Boolean = categoryId.value !in hiddenCategoryIds
+}
 
 class PreferencesStore(context: Context) {
 
     private val prefs: SharedPreferences =
         context.getSharedPreferences("simple_home_prefs", Context.MODE_PRIVATE)
 
-    private var hiddenCategoryIds: Set<String>
-        get() = prefs.getStringSet(KEY_HIDDEN_CATEGORIES, emptySet()) ?: emptySet()
-        set(value) = prefs.edit().putStringSet(KEY_HIDDEN_CATEGORIES, value).apply()
+    private val _preferences = MutableStateFlow(readSnapshot())
+    val preferences: StateFlow<LauncherPreferences> = _preferences.asStateFlow()
+
+    // Keep a strong reference because SharedPreferences stores listeners weakly.
+    private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+        _preferences.value = readSnapshot()
+    }
 
     init {
-        val saved = hiddenCategoryIds
+        val saved = rawHiddenCategoryIds()
         val migrated = migrateHiddenCategoryIds(saved)
-        if (migrated != saved) hiddenCategoryIds = migrated
+        if (migrated != saved) {
+            prefs.edit().putStringSet(KEY_HIDDEN_CATEGORIES, migrated).apply()
+            _preferences.value = readSnapshot()
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+    }
+
+    fun close() {
+        prefs.unregisterOnSharedPreferenceChangeListener(listener)
     }
 
     var gridColumns: Int
-        get() = prefs.getInt(KEY_GRID_COLUMNS, DEFAULT_GRID_COLUMNS)
-        set(value) = prefs.edit().putInt(KEY_GRID_COLUMNS, value.coerceIn(3, 6)).apply()
+        get() = _preferences.value.gridColumns
+        set(value) {
+            val clamped = value.coerceIn(MIN_GRID_COLUMNS, MAX_GRID_COLUMNS)
+            prefs.edit().putInt(KEY_GRID_COLUMNS, clamped).apply()
+            _preferences.value = _preferences.value.copy(gridColumns = clamped)
+        }
+
+    var navigationLayout: NavigationLayout
+        get() = _preferences.value.navigationLayout
+        set(value) {
+            prefs.edit().putString(KEY_NAVIGATION_LAYOUT, value.storageKey).apply()
+            _preferences.value = _preferences.value.copy(navigationLayout = value)
+        }
+
+    var usagePromptDismissed: Boolean
+        get() = _preferences.value.usagePromptDismissed
+        set(value) {
+            prefs.edit().putBoolean(KEY_USAGE_PROMPT_DISMISSED, value).apply()
+            _preferences.value = _preferences.value.copy(usagePromptDismissed = value)
+        }
 
     var onboardingCompleted: Boolean
-        get() = prefs.getBoolean(KEY_ONBOARDING_COMPLETED, false)
-        set(value) = prefs.edit().putBoolean(KEY_ONBOARDING_COMPLETED, value).apply()
+        get() = _preferences.value.onboardingCompleted
+        set(value) {
+            prefs.edit().putBoolean(KEY_ONBOARDING_COMPLETED, value).apply()
+            _preferences.value = _preferences.value.copy(onboardingCompleted = value)
+        }
 
-    fun isCategoryVisible(categoryId: CategoryId): Boolean {
-        return categoryId.value !in hiddenCategoryIds
-    }
+    fun isCategoryVisible(categoryId: CategoryId): Boolean =
+        _preferences.value.isCategoryVisible(categoryId)
 
     fun setCategoryVisible(categoryId: CategoryId, visible: Boolean) {
-        hiddenCategoryIds = if (visible) {
-            hiddenCategoryIds - categoryId.value
+        val updated = if (visible) {
+            _preferences.value.hiddenCategoryIds - categoryId.value
         } else {
-            hiddenCategoryIds + categoryId.value
+            _preferences.value.hiddenCategoryIds + categoryId.value
         }
+        prefs.edit().putStringSet(KEY_HIDDEN_CATEGORIES, updated).apply()
+        _preferences.value = _preferences.value.copy(hiddenCategoryIds = updated)
     }
+
+    private fun rawHiddenCategoryIds(): Set<String> =
+        prefs.getStringSet(KEY_HIDDEN_CATEGORIES, emptySet())?.toSet().orEmpty()
+
+    private fun readSnapshot(): LauncherPreferences = LauncherPreferences(
+        gridColumns = prefs.getInt(KEY_GRID_COLUMNS, DEFAULT_GRID_COLUMNS)
+            .coerceIn(MIN_GRID_COLUMNS, MAX_GRID_COLUMNS),
+        hiddenCategoryIds = migrateHiddenCategoryIds(rawHiddenCategoryIds()),
+        navigationLayout = parseNavigationLayout(prefs.getString(KEY_NAVIGATION_LAYOUT, null)),
+        usagePromptDismissed = prefs.getBoolean(KEY_USAGE_PROMPT_DISMISSED, false),
+        onboardingCompleted = prefs.getBoolean(KEY_ONBOARDING_COMPLETED, false),
+    )
 
     companion object {
         private const val KEY_GRID_COLUMNS = "grid_columns"
         private const val KEY_HIDDEN_CATEGORIES = "hidden_categories"
+        private const val KEY_NAVIGATION_LAYOUT = "navigation_layout"
+        private const val KEY_USAGE_PROMPT_DISMISSED = "usage_prompt_dismissed"
         private const val KEY_ONBOARDING_COMPLETED = "onboarding_completed"
 
+        const val MIN_GRID_COLUMNS = 3
+        const val MAX_GRID_COLUMNS = 6
         const val DEFAULT_GRID_COLUMNS = 5
     }
 }
@@ -59,3 +127,6 @@ private val legacyCategoryIds = mapOf(
 
 internal fun migrateHiddenCategoryIds(saved: Set<String>): Set<String> =
     saved.mapTo(mutableSetOf()) { legacyCategoryIds[it]?.value ?: it }
+
+internal fun parseNavigationLayout(raw: String?): NavigationLayout =
+    NavigationLayout.entries.firstOrNull { it.storageKey == raw } ?: NavigationLayout.MINIMAL

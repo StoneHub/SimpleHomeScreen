@@ -9,6 +9,7 @@ import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -40,6 +41,9 @@ internal fun AppDrawer(
     onDismiss: () -> Unit,
     onSearchQueryChange: (String) -> Unit,
     modifier: Modifier = Modifier,
+    onOpenSettings: (() -> Unit)? = null,
+    onEditDashboard: (() -> Unit)? = null,
+    onAddWidget: (() -> Unit)? = null,
     dashboardAction: (AppTile) -> DashboardMenuAction? = { null },
 ) {
     if (!visible) return
@@ -61,12 +65,47 @@ internal fun AppDrawer(
                 .fillMaxWidth()
                 .fillMaxHeight(0.9f)
         ) {
-            // Header
-            Text(
-                text = stringResource(R.string.drawer_all_apps),
-                style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp)
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.drawer_all_apps),
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.weight(1f),
+                )
+                if (onOpenSettings != null) {
+                    TextButton(onClick = {
+                        onDismiss()
+                        onOpenSettings()
+                    }) { Text(stringResource(R.string.settings_title)) }
+                }
+                if (onAddWidget != null) {
+                    var showActions by remember { mutableStateOf(false) }
+                    Box {
+                        IconButton(onClick = { showActions = true }) {
+                            Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.dashboard_actions))
+                        }
+                        DropdownMenu(expanded = showActions, onDismissRequest = { showActions = false }) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.dashboard_edit)) },
+                                enabled = onEditDashboard != null,
+                                onClick = {
+                                    onDismiss()
+                                    onEditDashboard?.invoke()
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.home_add_widget)) },
+                                onClick = {
+                                    onDismiss()
+                                    onAddWidget()
+                                },
+                            )
+                        }
+                    }
+                }
+            }
 
             // Search Bar
             SearchBar(

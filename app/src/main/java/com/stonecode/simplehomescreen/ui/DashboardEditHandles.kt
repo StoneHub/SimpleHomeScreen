@@ -44,9 +44,12 @@ import com.stonecode.simplehomescreen.storage.DASHBOARD_ROWS
 import com.stonecode.simplehomescreen.storage.DashboardEdit
 import com.stonecode.simplehomescreen.storage.DashboardItem
 import com.stonecode.simplehomescreen.storage.GridSpan
+import com.stonecode.simplehomescreen.storage.MAX_DASHBOARD_PAGES
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt
+
+private val PageDropEdge = 24.dp
 
 internal data class DashboardDrop(val item: DashboardItem, val edit: DashboardEdit, val valid: Boolean)
 
@@ -54,7 +57,7 @@ internal data class WidgetResizeLimits(val columns: IntRange?, val rows: IntRang
 
 internal fun WidgetResizeLimits?.allow(item: DashboardItem, edit: DashboardEdit): Boolean =
     when (edit) {
-        is DashboardEdit.Move -> true
+        is DashboardEdit.Move, is DashboardEdit.MoveToPage -> true
         is DashboardEdit.Resize -> this != null &&
             allowsSpan(edit.span.columns, item.span.columns, columns) &&
             allowsSpan(edit.span.rows, item.span.rows, rows)
@@ -107,7 +110,19 @@ internal fun BoxScope.DashboardEditGrid(columns: Int, drop: () -> DashboardDrop?
             drawLine(gridColor, Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
         }
         val target = drop() ?: return@Canvas
-        val position = (target.edit as? DashboardEdit.Move)?.position ?: target.item.position
+        val edit = target.edit
+        if (edit is DashboardEdit.MoveToPage) {
+            val forward = edit.page > target.item.position.page
+            val edgeWidth = PageDropEdge.toPx()
+            val x = if (forward != rtl) size.width - edgeWidth else 0f
+            drawRect(
+                color = (if (target.valid) validColor else rejectedColor).copy(alpha = 0.55f),
+                topLeft = Offset(x, 0f),
+                size = Size(edgeWidth, size.height),
+            )
+            return@Canvas
+        }
+        val position = (edit as? DashboardEdit.Move)?.position ?: target.item.position
         val span = (target.edit as? DashboardEdit.Resize)?.span ?: target.item.span
         // If a proposed rectangle is completely off-grid, mark the original tile instead.
         val visible = span.columns > 0 && span.rows > 0 &&
@@ -129,6 +144,7 @@ internal fun BoxScope.DashboardEditHandles(
     item: DashboardItem,
     label: String,
     cell: DpSize,
+    columns: Int,
     resizeLimits: WidgetResizeLimits?,
     onPreview: (DashboardEdit?) -> Unit,
     onDrop: (DashboardEdit) -> Unit,
@@ -151,6 +167,11 @@ internal fun BoxScope.DashboardEditHandles(
     val shorter = stringResource(R.string.dashboard_shrink_height)
     val horizontal = resizeLimits?.columns != null
     val vertical = resizeLimits?.rows != null
+    val previousPage = DashboardEdit.MoveToPage(item.position.page - 1)
+    val nextPage = DashboardEdit.MoveToPage(item.position.page + 1)
+    val previousPageLabel = stringResource(R.string.dashboard_move_to_previous_page)
+    val nextPageLabel = stringResource(R.string.dashboard_move_to_next_page)
+    val canMoveBetweenPages = item is DashboardItem.AppShortcut
     val actions = buildList {
         fun addAction(label: String, edit: DashboardEdit) {
             add(CustomAccessibilityAction(label) {
@@ -162,6 +183,8 @@ internal fun BoxScope.DashboardEditHandles(
         addAction(end, move(1, 0))
         addAction(up, move(0, -1))
         addAction(down, move(0, 1))
+        if (canMoveBetweenPages && previousPage.page >= 0) addAction(previousPageLabel, previousPage)
+        if (canMoveBetweenPages && nextPage.page < MAX_DASHBOARD_PAGES) addAction(nextPageLabel, nextPage)
         if (horizontal) {
             addAction(wider, resize(1, 0))
             addAction(narrower, resize(-1, 0))
@@ -174,7 +197,14 @@ internal fun BoxScope.DashboardEditHandles(
     Box(
         Modifier.matchParentSize()
             .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp))
-            .dashboardDrag(item, cell, ::move, onPreview, onDrop)
+            .dashboardDrag(
+                item = item,
+                cell = cell,
+                editBy = ::move,
+                onPreview = onPreview,
+                onDrop = onDrop,
+                pageColumns = columns.takeIf { canMoveBetweenPages },
+            )
             .semantics {
                 contentDescription = label
                 customActions = actions
@@ -213,6 +243,7 @@ private fun Modifier.dashboardDrag(
     editBy: (Int, Int) -> DashboardEdit,
     onPreview: (DashboardEdit?) -> Unit,
     onDrop: (DashboardEdit) -> Unit,
+    pageColumns: Int? = null,
 ): Modifier {
     val density = LocalDensity.current
     val horizontalDirection = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
@@ -221,7 +252,7 @@ private fun Modifier.dashboardDrag(
     val currentEditBy by rememberUpdatedState(editBy)
     val currentPreview by rememberUpdatedState(onPreview)
     val currentDrop by rememberUpdatedState(onDrop)
-    return pointerInput(item, cellWidth, cellHeight, horizontalDirection) {
+    return pointerInput(item, cellWidth, cellHeight, horizontalDirection, pageColumns) {
         var distance = Offset.Zero
         var candidate: DashboardEdit? = null
         detectDragGestures(
@@ -239,7 +270,23 @@ private fun Modifier.dashboardDrag(
             distance += delta
             val column = (distance.x * horizontalDirection / cellWidth).roundToInt()
             val row = (distance.y / cellHeight).roundToInt()
-            val next = currentEditBy(column, row)
+            val pageEdit = pageColumns?.let { columns ->
+                val width = columns * cellWidth
+                val physicalColumn = if (horizontalDirection == 1) item.position.column
+                    else columns - item.position.column - item.span.columns
+                val x = physicalColumn * cellWidth + DashboardCellPadding.toPx() + change.position.x
+                val edge = PageDropEdge.toPx()
+                val direction = when {
+                    distance.x > edge && x >= width - edge -> horizontalDirection
+                    distance.x < -edge && x <= edge -> -horizontalDirection
+                    else -> 0
+                }
+                val target = item.position.page + direction
+                if (direction != 0 && target in 0 until MAX_DASHBOARD_PAGES) {
+                    DashboardEdit.MoveToPage(target)
+                } else null
+            }
+            val next = pageEdit ?: currentEditBy(column, row)
             if (candidate != next) {
                 candidate = next
                 currentPreview(next)

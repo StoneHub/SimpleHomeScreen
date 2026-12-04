@@ -22,13 +22,15 @@ fun PageIndicator(
     activeColor: Color = MaterialTheme.colorScheme.primary,
     inactiveColor: Color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f)
 ) {
+    val visibleCount = minOf(pageCount, 10)
+    val first = (currentPage - visibleCount / 2).coerceIn(0, pageCount - visibleCount)
     Row(
         modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        repeat(pageCount) { index ->
-            val isActive = index == currentPage
+        repeat(visibleCount) { index ->
+            val isActive = first + index == currentPage
             Box(
                 modifier = Modifier
                     .size(if (isActive) 10.dp else 8.dp)

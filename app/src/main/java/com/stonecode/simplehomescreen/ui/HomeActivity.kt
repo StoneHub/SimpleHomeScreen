@@ -1,11 +1,13 @@
 package com.stonecode.simplehomescreen.ui
 
-import android.app.role.RoleManager
 import android.appwidget.AppWidgetManager
 import android.os.Bundle
+import android.view.WindowManager
+import kotlin.math.roundToInt
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
+import com.stonecode.simplehomescreen.ui.theme.SimpleHomeTheme
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import com.stonecode.simplehomescreen.core.AndroidUsageStats
@@ -13,6 +15,7 @@ import com.stonecode.simplehomescreen.widgets.WidgetController
 import com.stonecode.simplehomescreen.widgets.WidgetHost
 
 class HomeActivity : ComponentActivity() {
+    private val defaultLauncher = DefaultLauncherRequest(this)
 
     private val viewModel: HomeViewModel by viewModels()
 
@@ -37,14 +40,20 @@ class HomeActivity : ComponentActivity() {
             }
         })
 
+        window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+        window.attributes = window.attributes.apply {
+            blurBehindRadius = (24 * resources.displayMetrics.density).roundToInt()
+        }
         enableEdgeToEdge()
         setContent {
-            HomeScreen(
-                widgetController = widgetController,
-                onRequestUsageAccess = { usageStats.openUsageAccessSettings() },
-                onRequestHomeRole = { requestHomeRole() },
-                viewModel = viewModel
-            )
+            SimpleHomeTheme {
+                HomeScreen(
+                    widgetController = widgetController,
+                    onRequestUsageAccess = { usageStats.openUsageAccessSettings() },
+                    onRequestHomeRole = { requestHomeRole() },
+                    viewModel = viewModel
+                )
+            }
         }
     }
 
@@ -70,11 +79,6 @@ class HomeActivity : ComponentActivity() {
     }
 
     private fun requestHomeRole() {
-        val roleManager = getSystemService(RoleManager::class.java) ?: return
-        if (roleManager.isRoleAvailable(RoleManager.ROLE_HOME) &&
-            !roleManager.isRoleHeld(RoleManager.ROLE_HOME)
-        ) {
-            startActivity(roleManager.createRequestRoleIntent(RoleManager.ROLE_HOME))
-        }
+        if (!defaultLauncher.isDefault()) defaultLauncher.request()
     }
 }

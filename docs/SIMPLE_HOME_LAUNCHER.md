@@ -18,6 +18,8 @@ If app discovery fails, show the error and retry path before offering the HOME r
 
 ## Required V1 behavior
 
+- Live system wallpaper shown beneath a two-layer polarized acrylic backdrop (opposing light-catching frost and contrast absorption masks) with Material 3 Dynamic Color and Light/Dark support.
+- Configurable page navigation layout in Settings: **Minimal** (clean header + dots) or **Category Strip** (scrollable bottom shortcuts to Dashboard and categories).
 - Editable dashboard grid with app shortcuts and widgets.
 - Pin, move, resize where supported, remove, and restore after process death or reboot.
 - Complete widget pick, bind, configure, place, cancel, resize, remove, and stale-provider recovery flow.

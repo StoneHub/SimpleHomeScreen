@@ -49,7 +49,17 @@ class WorkspaceFileStoreTest {
                     span = GridSpan(3, 2)
                 )
             ),
-            categoryOverrides = mapOf(appId to "work-and-finance")
+            categoryOverrides = mapOf(appId to "work-and-finance"),
+            categoryWidgets = listOf(
+                CategoryWidget(
+                    id = "category-widget:23",
+                    appWidgetId = 23,
+                    provider = "com.slack/.WidgetProvider",
+                    categoryId = "communication",
+                    heightDp = 180
+                )
+            ),
+            dashboardPageNames = mapOf(0 to "Home", 2 to "Work \"stuff\"")
         )
 
         assertEquals(WorkspaceSaveResult.Saved, store.save(expected))
@@ -103,6 +113,15 @@ class WorkspaceFileStoreTest {
         assertEquals(file, result.sourceFile)
         assertEquals(corrupt, file.readText())
         assertFalse(File(directory, ".workspace.json.tmp").exists())
+    }
+
+    @Test
+    fun workspaceWithoutCategoryWidgetsStillLoads() {
+        File(directory, WorkspaceFileStore.FILE_NAME)
+            .writeText("""{"schemaVersion":1,"dashboardItems":[],"categoryOverrides":[]}""")
+
+        val loaded = store.load() as WorkspaceLoadResult.Loaded
+        assertEquals(emptyList<CategoryWidget>(), loaded.workspace.categoryWidgets)
     }
 
     @Test
