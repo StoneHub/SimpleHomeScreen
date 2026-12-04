@@ -2,6 +2,18 @@
     <string name="app_name">Simple Home</string>
     <string name="settings_name">Simple Home Settings</string>
     <string name="home_add_widget">Add widget</string>
+    <string name="dashboard_rename_page">Rename page</string>
+    <string name="save">Save</string>
+    <string name="dashboard_page_name">Page name</string>
+    <string name="dashboard_page_name_hint">Leave empty to use the default name</string>
+    <string name="dashboard_auto_sort">Auto sort</string>
+    <string name="sort_smart">Smart (recent and frequent)</string>
+    <string name="sort_most_used">Most used</string>
+    <string name="sort_last_used">Last used</string>
+    <string name="sort_alphabetical">Alphabetical</string>
+    <string name="sort_icon_color">Icon color</string>
+    <string name="sort_needs_usage_access">Allow usage access for usage-based sorting. Sorted alphabetically for now.</string>
+    <string name="category_remove_widget">Remove %1$s</string>
     <string name="dashboard">Dashboard</string>
     <string name="dashboard_edit">Edit dashboard</string>
     <string name="dashboard_done">Done</string>
@@ -34,6 +46,7 @@
     <string name="settings_title">Settings</string>
     <string name="settings_launcher_section">Launcher</string>
     <string name="settings_set_default_launcher">Set as default launcher</string>
+    <string name="default_launcher_already">Simple Home is already your default launcher</string>
     <string name="settings_set_default_launcher_desc">Make Simple Home your default home screen</string>
     <string name="settings_about_section">About</string>
     <string name="settings_app_info">App info</string>
@@ -68,4 +81,13 @@
     <!-- Context menu -->
     <string name="app_info">App info</string>
     <string name="uninstall">Uninstall</string>
+    <string name="settings_navigation_layout">Layout</string>
+    <string name="settings_layout_minimal">Minimal</string>
+    <string name="settings_layout_category_strip">Category Strip</string>
+    <string name="dashboard_actions">Dashboard actions</string>
+    <string name="dashboard_page_number">Dashboard %1$d</string>
+    <string name="dashboard_previous_page">Previous Dashboard page</string>
+    <string name="dashboard_next_page">Next Dashboard page</string>
+    <string name="dashboard_move_to_previous_page">Move to previous Dashboard page</string>
+    <string name="dashboard_move_to_next_page">Move to next Dashboard page</string>
 </resources>

@@ -41,10 +41,24 @@ internal class WorkspaceJsonCodec {
                 "categoryId" to string(category)
             )
         }
+        val categoryWidgets = workspace.categoryWidgets.joinToString(",") { widget ->
+            objectJson(
+                "id" to string(widget.id),
+                "appWidgetId" to widget.appWidgetId.toString(),
+                "provider" to (widget.provider?.let(::string) ?: "null"),
+                "categoryId" to string(widget.categoryId),
+                "heightDp" to widget.heightDp.toString()
+            )
+        }
+        val pageNames = workspace.dashboardPageNames.entries.sortedBy { it.key }.joinToString(",") { (page, name) ->
+            objectJson("page" to page.toString(), "name" to string(name))
+        }
         return objectJson(
             "schemaVersion" to workspace.schemaVersion.toString(),
             "dashboardItems" to "[$items]",
-            "categoryOverrides" to "[$overrides]"
+            "categoryOverrides" to "[$overrides]",
+            "categoryWidgets" to "[$categoryWidgets]",
+            "dashboardPageNames" to "[$pageNames]"
         )
     }
 
@@ -71,7 +85,31 @@ internal class WorkspaceJsonCodec {
                     userSerial = entry.requireLong("userSerial")
                 ) to entry.requireString("categoryId")
             }
-            DecodeResult.Current(Workspace(dashboardItems = items, categoryOverrides = overrides))
+            val categoryWidgets = root.array("categoryWidgets")?.values.orEmpty().map { value ->
+                val entry = value.requireObject("category widget")
+                CategoryWidget(
+                    id = entry.requireString("id"),
+                    appWidgetId = entry.requireLong("appWidgetId").toInt(),
+                    provider = entry.string("provider"),
+                    categoryId = entry.requireString("categoryId"),
+                    heightDp = entry.requireLong("heightDp").toInt()
+                        .also { require(it > 0) { "Widget height must be positive" } }
+                )
+            }
+            val pageNames = root.array("dashboardPageNames")?.values.orEmpty().associate { value ->
+                val entry = value.requireObject("dashboard page name")
+                val page = entry.requireLong("page").toInt()
+                require(page >= 0) { "Negative dashboard page" }
+                page to entry.requireString("name")
+            }
+            DecodeResult.Current(
+                Workspace(
+                    dashboardItems = items,
+                    categoryOverrides = overrides,
+                    categoryWidgets = categoryWidgets,
+                    dashboardPageNames = pageNames,
+                )
+            )
         } catch (error: IllegalArgumentException) {
             DecodeResult.Invalid(error.message ?: "Invalid workspace fields")
         }

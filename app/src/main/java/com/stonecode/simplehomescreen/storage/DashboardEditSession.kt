@@ -1,6 +1,7 @@
 package com.stonecode.simplehomescreen.storage
 
 internal sealed interface DashboardEdit {
+    data class MoveToPage(val page: Int) : DashboardEdit
     data class Move(val position: GridPosition) : DashboardEdit
     data class Resize(val span: GridSpan) : DashboardEdit
 }
@@ -18,6 +19,18 @@ internal class DashboardEditSession(
 
     fun stage(id: String, edit: DashboardEdit): Boolean {
         val result = preview(id, edit) as? DashboardChange.Success ?: return false
+        draft = result.items
+        return true
+    }
+
+    fun arrange(page: Int, order: List<String>): Boolean {
+        val result = editor.arrange(draft, page, order) as? DashboardChange.Success ?: return false
+        draft = result.items
+        return true
+    }
+
+    fun remove(id: String): Boolean {
+        val result = editor.remove(draft, id) as? DashboardChange.Success ?: return false
         draft = result.items
         return true
     }

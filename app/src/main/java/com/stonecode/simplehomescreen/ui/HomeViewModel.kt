@@ -13,6 +13,11 @@ import com.stonecode.simplehomescreen.core.SearchEngine
 import com.stonecode.simplehomescreen.R
 import com.stonecode.simplehomescreen.domain.AppId
 import com.stonecode.simplehomescreen.domain.AppUsage
+import com.stonecode.simplehomescreen.domain.AppSortMode
+import com.stonecode.simplehomescreen.domain.AppSortOrder
+import com.stonecode.simplehomescreen.domain.IconColor
+import com.stonecode.simplehomescreen.domain.SortableApp
+import com.stonecode.simplehomescreen.core.dominantColor
 import com.stonecode.simplehomescreen.domain.CategoryId
 import com.stonecode.simplehomescreen.domain.CategoryRuleEngine
 import com.stonecode.simplehomescreen.domain.DefaultCategories
@@ -20,6 +25,7 @@ import com.stonecode.simplehomescreen.domain.GridSize
 import com.stonecode.simplehomescreen.domain.PlacementFailure
 import com.stonecode.simplehomescreen.domain.UsageRanking
 import com.stonecode.simplehomescreen.domain.launcherCategoryRules
+import com.stonecode.simplehomescreen.storage.CategoryWidget
 import com.stonecode.simplehomescreen.storage.DashboardItem
 import com.stonecode.simplehomescreen.storage.DASHBOARD_ROWS
 import com.stonecode.simplehomescreen.storage.DashboardChange
@@ -42,7 +48,7 @@ import kotlinx.coroutines.launch
 
 data class PageInfo(
     val title: String,
-    val category: CategoryId? = null
+    val category: CategoryId
 )
 
 internal enum class DashboardEditStatus {
@@ -53,11 +59,13 @@ data class HomeState(
     val apps: List<AppTile> = emptyList(),
     val categorizedApps: Map<CategoryId, List<AppTile>> = emptyMap(),
     val appsById: Map<StoredAppId, AppTile> = emptyMap(),
-    val activePages: List<PageInfo> = emptyList(),
+    val categoryPages: List<PageInfo> = emptyList(),
     val currentPage: Int = 0,
     val dashboardItems: List<DashboardItem> = emptyList(),
     val dashboardDraft: List<DashboardItem>? = null,
     val unplacedDashboardItems: List<DashboardItem> = emptyList(),
+    val categoryWidgets: Map<CategoryId, List<CategoryWidget>> = emptyMap(),
+    val dashboardPageNames: Map<Int, String> = emptyMap(),
     val columns: Int = PreferencesStore.DEFAULT_GRID_COLUMNS,
     val showUsageAccessPrompt: Boolean = false,
     val drawerOpen: Boolean = false,
@@ -68,6 +76,8 @@ data class HomeState(
     val workspaceError: String? = null,
     val onboardingCompleted: Boolean = false
 )
+
+private const val MAX_PAGE_NAME_LENGTH = 40
 
 class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -86,11 +96,9 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private var workspace = (initialWorkspaceResult as? WorkspaceLoadResult.Loaded)?.workspace
         ?: Workspace()
     private val recoveryRequired = initialWorkspaceResult as? WorkspaceLoadResult.RecoveryRequired
-    private val dashboardPage = PageInfo(application.getString(R.string.dashboard))
 
     private val _state = MutableStateFlow(
         HomeState(
-            activePages = listOf(dashboardPage),
             columns = preferencesStore.gridColumns,
             showUsageAccessPrompt = !usageStats.hasAccess(),
             workspaceError = recoveryRequired?.problem?.toString(),
@@ -100,6 +108,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     val state: StateFlow<HomeState> = _state
 
     private var dashboardEdit: DashboardEditSession? = null
+    private var usageByApp: Map<StoredAppId, AppUsage> = emptyMap()
+    private val iconColors = mutableMapOf<String, IconColor?>()
     private var refreshJob: Job? = null
     private var refreshRequested = false
 
@@ -117,6 +127,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     override fun onCleared() {
         super.onCleared()
+        preferencesStore.close()
         appSource.unregisterCallbacks()
         iconCache.clear()
     }
@@ -138,6 +149,91 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
+    internal fun onCategoryWidgetPlaced(
+        category: CategoryId,
+        id: Int,
+        provider: String,
+        heightDp: Int,
+    ): DashboardEditStatus {
+        if (workspace.categoryWidgets.any { it.appWidgetId == id }) return DashboardEditStatus.SAVED
+        val widget = CategoryWidget("category-widget:$id", id, provider, category.value, heightDp)
+        return if (saveCategoryWidgets(workspace.categoryWidgets + widget)) {
+            DashboardEditStatus.SAVED
+        } else {
+            DashboardEditStatus.FAILED
+        }
+    }
+
+    internal fun onCategoryWidgetRemoved(id: String): DashboardEditStatus =
+        if (saveCategoryWidgets(workspace.categoryWidgets.filterNot { it.id == id })) {
+            DashboardEditStatus.SAVED
+        } else {
+            DashboardEditStatus.FAILED
+        }
+
+    private fun saveCategoryWidgets(widgets: List<CategoryWidget>): Boolean =
+        saveWorkspace(workspace.copy(categoryWidgets = widgets))
+
+    internal fun renameDashboardPage(page: Int, name: String): DashboardEditStatus {
+        val trimmed = name.trim().take(MAX_PAGE_NAME_LENGTH)
+        val names = if (trimmed.isEmpty()) {
+            workspace.dashboardPageNames - page
+        } else {
+            workspace.dashboardPageNames + (page to trimmed)
+        }
+        return if (saveWorkspace(workspace.copy(dashboardPageNames = names))) {
+            DashboardEditStatus.SAVED
+        } else {
+            DashboardEditStatus.FAILED
+        }
+    }
+
+    /** Re-orders the apps on one dashboard page in the open edit session. Done saves it. */
+    internal fun autoSortDashboardPage(page: Int, mode: AppSortMode): Boolean {
+        val session = dashboardEdit ?: return false
+        val state = _state.value
+        val shortcuts = (state.dashboardDraft ?: return false)
+            .filterIsInstance<DashboardItem.AppShortcut>()
+            .filter { it.position.page == page }
+        val sortable = shortcuts.map { item ->
+            val tile = state.appsById[item.appId]
+            SortableApp(
+                id = item.id,
+                label = tile?.label ?: item.appId.componentName,
+                usage = usageByApp[item.appId],
+                color = tile?.let { iconColors.getOrPut(it.key) { it.icon.dominantColor() } },
+            )
+        }
+        val order = AppSortOrder.sort(sortable, mode, System.currentTimeMillis()).map { it.id }
+        if (!session.arrange(page, order)) return false
+        _state.update { it.copy(dashboardDraft = session.visibleItems()) }
+        return true
+    }
+
+    private fun saveWorkspace(candidate: Workspace): Boolean {
+        if (recoveryRequired != null) return false
+        return when (val result = workspaceStore.saveWorkspace(candidate)) {
+            WorkspaceSaveResult.Saved -> {
+                workspace = candidate
+                _state.update {
+                    it.copy(
+                        workspaceError = null,
+                        categoryWidgets = groupCategoryWidgets(),
+                        dashboardPageNames = workspace.dashboardPageNames,
+                    )
+                }
+                true
+            }
+            is WorkspaceSaveResult.Failed -> {
+                _state.update { it.copy(workspaceError = result.problem.toString()) }
+                false
+            }
+        }
+    }
+
+    private fun groupCategoryWidgets(): Map<CategoryId, List<CategoryWidget>> =
+        workspace.categoryWidgets.groupBy { CategoryId(it.categoryId) }
+
     internal fun onDashboardItemRemoved(id: String): DashboardEditStatus =
         editDashboard(dashboard(_state.value.columns).remove(workspace.dashboardItems, id))
 
@@ -154,6 +250,13 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     internal fun stageDashboardEdit(id: String, edit: DashboardEdit): Boolean {
         val session = dashboardEdit ?: return false
         if (!session.stage(id, edit)) return false
+        _state.update { it.copy(dashboardDraft = session.visibleItems()) }
+        return true
+    }
+
+    internal fun stageWidgetRemoval(id: String): Boolean {
+        val session = dashboardEdit ?: return false
+        if (!session.remove(id)) return false
         _state.update { it.copy(dashboardDraft = session.visibleItems()) }
         return true
     }
@@ -196,7 +299,6 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun onPageChanged(page: Int) {
-        if (page != 0 && dashboardEdit != null) cancelDashboardEdit()
         _state.update { it.copy(currentPage = page) }
     }
 
@@ -206,7 +308,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             cancelDashboardEdit()
             restoreDashboard(columns)
         }
-        _state.update { it.copy(activePages = buildPages(it.categorizedApps)) }
+        _state.update { it.copy(categoryPages = buildCategoryPages(it.categorizedApps)) }
     }
 
     fun completeOnboarding() {
@@ -266,6 +368,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                 dashboardItems = placed,
                 dashboardDraft = null,
                 unplacedDashboardItems = unplaced,
+                categoryWidgets = groupCategoryWidgets(),
+                dashboardPageNames = workspace.dashboardPageNames,
             )
         }
     }
@@ -322,6 +426,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                 ?.takeIf { app.userHandle == currentUser }
             app.id to AppUsage(app.id, app.label, usage?.lastUsedAtMillis, usage?.launchCount ?: 0)
         }
+        this.usageByApp = usageByApp.mapKeys { it.key.toStoredAppId() }
+        iconColors.clear()
         fun ranked(apps: List<AppUsage>) =
             UsageRanking.rank(apps, nowMillis, enabled = hasUsageAccess)
                 .map { tiles.getValue(it.app.appId) }
@@ -341,7 +447,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                 apps = apps,
                 categorizedApps = categorized,
                 appsById = tiles.mapKeys { it.key.toStoredAppId() },
-                activePages = buildPages(categorized),
+                categoryPages = buildCategoryPages(categorized),
                 showUsageAccessPrompt = !hasUsageAccess,
                 loading = false,
                 loadError = null
@@ -349,10 +455,10 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun buildPages(
+    private fun buildCategoryPages(
         categorizedApps: Map<CategoryId, List<AppTile>>
     ): List<PageInfo> {
-        val pages = mutableListOf(dashboardPage)
+        val pages = mutableListOf<PageInfo>()
         for (category in DefaultCategories.all) {
             if (!categorizedApps[category.id].isNullOrEmpty() &&
                 preferencesStore.isCategoryVisible(category.id)

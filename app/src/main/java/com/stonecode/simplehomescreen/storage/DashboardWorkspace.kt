@@ -12,6 +12,10 @@ import com.stonecode.simplehomescreen.domain.PlacementResult
 
 private const val DASHBOARD_PAGE = 0
 internal const val DASHBOARD_ROWS = 4
+internal const val MAX_DASHBOARD_PAGES = 20
+
+internal fun dashboardPageCount(items: List<DashboardItem>): Int =
+    (items.maxOfOrNull { it.position.page } ?: DASHBOARD_PAGE) + 1
 
 internal sealed interface DashboardChange {
     data class Success(val items: List<DashboardItem>) : DashboardChange
@@ -70,12 +74,21 @@ internal class DashboardWorkspace(private val grid: GridSize) {
             is DashboardEdit.Move -> {
                 val position = edit.position
                 val span = items[index].span
-                if (position.page != DASHBOARD_PAGE ||
+                if (position.page != items[index].position.page ||
                     position.column !in 0..(grid.columns - span.columns) ||
                     position.row !in 0..(grid.rows - span.rows)
                 ) return DashboardChange.Rejected(PlacementFailure.OUT_OF_BOUNDS)
 
                 engine.move(layout, id, PlacementPosition(position.page, position.column, position.row))
+            }
+            is DashboardEdit.MoveToPage -> {
+                val item = layout.items.first { it.id == id }
+                if (item !is PlacementItem.AppShortcut ||
+                    edit.page !in 0 until MAX_DASHBOARD_PAGES ||
+                    kotlin.math.abs(edit.page - item.position.page) != 1
+                ) return DashboardChange.Rejected(PlacementFailure.OUT_OF_BOUNDS)
+
+                moveToAdjacentPage(layout, item, edit.page)
             }
             is DashboardEdit.Resize -> {
                 val span = edit.span
@@ -97,6 +110,24 @@ internal class DashboardWorkspace(private val grid: GridSize) {
         }
     }
 
+    private fun moveToAdjacentPage(
+        layout: DashboardLayout,
+        item: PlacementItem.AppShortcut,
+        page: Int,
+    ): PlacementResult {
+        val entersFromStart = page > item.position.page
+        val lastColumn = grid.columns - item.span.columns
+        val columns = if (entersFromStart) 0..lastColumn else lastColumn downTo 0
+        val rows = (0..(grid.rows - item.span.rows)).sortedBy { kotlin.math.abs(it - item.position.row) }
+        for (row in rows) {
+            for (column in columns) {
+                val result = engine.move(layout, item.id, PlacementPosition(page, column, row))
+                if (result is PlacementResult.Success) return result
+            }
+        }
+        return PlacementResult.Rejected(PlacementFailure.NO_SPACE)
+    }
+
     fun displayItems(items: List<DashboardItem>): Pair<List<DashboardItem>, List<DashboardItem>> {
         val (_, unplacedIndices) = partition(items)
         return items.filterIndexed { index, _ -> index !in unplacedIndices } to
@@ -113,7 +144,7 @@ internal class DashboardWorkspace(private val grid: GridSize) {
             val item = items[index]
             if (item.unplaced) continue
             val span = fitSpan(item.span)
-            val position = engine.findFirstAvailable(layout, span, maxPages = 1)
+            val position = engine.findFirstAvailable(layout, span, maxPages = (layout.items.maxOfOrNull { it.position.page } ?: DASHBOARD_PAGE) + 1)
             val result = position?.let { engine.place(layout, item.toPlacement(it, span)) }
             repaired[index] = if (result is PlacementResult.Success) {
                 layout = result.layout
@@ -135,12 +166,54 @@ internal class DashboardWorkspace(private val grid: GridSize) {
             return DashboardChange.Rejected(PlacementFailure.DUPLICATE_ID)
         }
         val layout = partition(items).layout
-        val position = engine.findFirstAvailable(layout, item.span, maxPages = 1)
+        val position = engine.findFirstAvailable(layout, item.span, maxPages = (layout.items.maxOfOrNull { it.position.page } ?: DASHBOARD_PAGE) + 1)
             ?: return DashboardChange.Rejected(PlacementFailure.NO_SPACE)
         return when (val result = engine.place(layout, item.withPlacement(position))) {
             is PlacementResult.Success -> DashboardChange.Success(items + result.layout.items.last().toStored())
             is PlacementResult.Rejected -> DashboardChange.Rejected(result.reason)
         }
+    }
+
+    /**
+     * Re-flows the 1x1 app shortcuts on [page] into the free cells in reading order, following
+     * [order] (item ids). Widgets and larger items keep their cells; items not in [order] keep
+     * their relative order after the ordered ones.
+     */
+    fun arrange(items: List<DashboardItem>, page: Int, order: List<String>): DashboardChange {
+        val (layout, unplacedIndices) = partition(items)
+        val movable = items.withIndex().filter { (index, item) ->
+            index !in unplacedIndices && item.position.page == page &&
+                item is DashboardItem.AppShortcut && item.span == GridSpan(1, 1)
+        }
+        if (movable.isEmpty()) return DashboardChange.Success(items)
+        val rank = order.withIndex().associate { it.value to it.index }
+        val sorted = movable.sortedWith(
+            compareBy<IndexedValue<DashboardItem>> { rank[it.value.id] ?: Int.MAX_VALUE }
+                .thenBy { it.value.position.row }
+                .thenBy { it.value.position.column },
+        )
+        val movableIds = movable.mapTo(mutableSetOf()) { it.value.id }
+        val fixed = layout.items.filter { it.position.page == page && it.id !in movableIds }
+        val occupied = mutableSetOf<Pair<Int, Int>>()
+        for (item in fixed) {
+            for (row in item.position.row until item.position.row + item.span.rows) {
+                for (column in item.position.column until item.position.column + item.span.columns) {
+                    occupied += column to row
+                }
+            }
+        }
+        val freeCells = (0 until grid.rows).flatMap { row ->
+            (0 until grid.columns).map { column -> column to row }
+        }.filterNot { it in occupied }
+        // Every movable app already occupied a free cell, so there is always room.
+        if (freeCells.size < sorted.size) return DashboardChange.Rejected(PlacementFailure.NO_SPACE)
+        val result = items.toMutableList()
+        sorted.forEachIndexed { slot, (index, item) ->
+            val (column, row) = freeCells[slot]
+            result[index] = (item as DashboardItem.AppShortcut)
+                .copy(position = GridPosition(page, column, row))
+        }
+        return DashboardChange.Success(result)
     }
 
     private data class Partition(val layout: DashboardLayout, val unplacedIndices: Set<Int>)
@@ -151,7 +224,7 @@ internal class DashboardWorkspace(private val grid: GridSize) {
         for ((index, item) in items.withIndex()) {
             val span = item.span
             val position = item.position
-            val fits = !item.unplaced && position.page == DASHBOARD_PAGE &&
+            val fits = !item.unplaced && position.page in 0 until MAX_DASHBOARD_PAGES &&
                 span.columns in 1..grid.columns && span.rows in 1..grid.rows &&
                 position.column in 0..(grid.columns - span.columns) &&
                 position.row in 0..(grid.rows - span.rows)

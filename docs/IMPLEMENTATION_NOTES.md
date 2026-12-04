@@ -1,8 +1,8 @@
 # Simple Home implementation status
 
-Last reviewed: 2026-07-13
+Last reviewed: 2026-12-04
 
-Simple Home is an early launcher prototype undergoing an honest restart. Existing code is useful evidence and may contain reusable Android adapters, but the product is not feature-complete and should not be treated as release-ready.
+Simple Home is an Android 13+ launcher actively executing its gate-verified restart plan. The core domain and persistence foundations are implemented and unit-tested; the UI shell, widget lifecycle hardening, category override controls, and full device acceptance are in progress.
 
 The decision-complete restart plan and checkpoint ledger live in [`restart-plan.html`](restart-plan.html). [`SIMPLE_HOME_LAUNCHER.md`](SIMPLE_HOME_LAUNCHER.md) is the compact product and engineering brief.
 
@@ -17,20 +17,28 @@ The decision-complete restart plan and checkpoint ledger live in [`restart-plan.
 - The Kotlin Compose plugin owns compiler configuration; there is no legacy `composeOptions.kotlinCompilerExtensionVersion` setting.
 - Widget binding uses the platform consent flow. The app does not request the signature-only `BIND_APPWIDGET` permission.
 
-## What exists today
+## Locked visual & surface decisions
 
-The prototype contains launcher discovery, usage ranking, categories, search, settings, widget-host scaffolding, persistence, and a Compose home surface. Those names describe code areas, not completed product features.
+- **Live wallpaper + polarized dual-alpha acrylic:** `HomeActivity` displays the user's Android wallpaper behind two opposing polarized alpha masks (light specular frost + opposing contrast veil, with optional API 33+ blur-behind) and Material 3 Dynamic Color.
+- **Navigation layout setting:** Users can switch live between **Minimal** (clean page header + bottom dots) and **Category Strip** (scrollable bottom shortcuts to Dashboard and categories).
+- **Ship-ready bar:** Treated as release-quality public software even when used primarily as a personal daily driver.
 
-Known restart drivers:
+## What is implemented vs. remaining
 
-- Workspace persistence does not yet model a complete editable grid.
-- Favorites and categories do not yet match the intended user-controlled behavior.
-- Widget configuration, placement, resizing, cancellation, and recovery are incomplete as one lifecycle.
-- App loading, launch failure, permission state, and persistence failures need explicit UI states.
-- Settings and package changes need a single reactive state pipeline.
-- Personal and work-profile app identity must remain distinct.
-- Gestures, Back handling, the drawer, and edit mode need one deliberate navigation contract.
-- Existing tests are not sufficient evidence for launcher behavior.
+Implemented and unit-tested:
+- Pure domain engines (`AppId`, `CategoryRuleEngine`, `LauncherCategoryRules`, `UsageRanking`, `DashboardPlacementEngine`).
+- Versioned, fsynced atomic `workspace.json` persistence with v0 migration backup and `RecoveryRequired` reporting.
+- Saved Dashboard pages with pin/remove and cross-page app moves, unplaced overflow preservation, and transactional `DashboardEditSession` move/resize editing with RTL & accessibility actions.
+- Flow-backed `PreferencesStore` (columns, category visibility, navigation layout, dismissible usage prompt, onboarding flag).
+- Adaptive + Android 13 monochrome launcher icon, `SimpleHomeTheme`, polarized acrylic backdrop, and retired prototype FAB/tab chrome.
+
+Still remaining for V1:
+- Move workspace file I/O off the main thread into a repository.
+- Device-verify dashboard move/resize gestures and widget redraw (Gate 5).
+- Harden complete widget lifecycle (guarded `updateAppWidgetSize`, `targetCellWidth`/`targetCellHeight`, orphan ID reconciliation, stale-provider repair, ≥3 providers verified — Gate 6).
+- Add category override UI, domain-level `SearchEngine` across label/package/category, Back priority order, work-profile `startAppDetailsActivity`, and density-aware `IconCache`.
+- Implement guided first-run flow, actionable failure/recovery UI, column-reflow confirmation, and safe cloud-backup exclusion for device-local widget/profile IDs (Gate 7).
+- Compose UI tests, AGP 9 flag cleanup, R8 release build, and physical-device smoke test (Gate 8).
 
 ## Development gates
 

@@ -144,7 +144,7 @@ internal fun AppMenuAnchor(
         )
     ) {
         content()
-        DropdownMenu(expanded = enabled && showMenu, onDismissRequest = { showMenu = false }) {
+        GlassDropdownMenu(expanded = enabled && showMenu, onDismissRequest = { showMenu = false }) {
             if (dashboardAction != null) {
                 DropdownMenuItem(
                     text = { Text(stringResource(dashboardAction.label)) },
