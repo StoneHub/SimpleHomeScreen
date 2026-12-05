@@ -81,6 +81,16 @@
     <!-- Context menu -->
     <string name="app_info">App info</string>
     <string name="uninstall">Uninstall</string>
+    <string name="move_to_category">Move to category</string>
+    <string name="category_automatic">Automatic (%1$s)</string>
+    <string name="category_new">New category…</string>
+    <string name="category_name">Category name</string>
+    <string name="category_create">Create and move</string>
+    <string name="category_rename">Rename category</string>
+    <string name="category_delete">Delete category</string>
+    <string name="category_delete_confirm">Delete “%1$s”? Its apps go back to the categories Simple Home picks for them.</string>
+    <string name="category_delete_widgets">Widgets on this page are removed too.</string>
+    <string name="delete">Delete</string>
     <string name="settings_navigation_layout">Layout</string>
     <string name="settings_layout_minimal">Minimal</string>
     <string name="settings_layout_category_strip">Category Strip</string>

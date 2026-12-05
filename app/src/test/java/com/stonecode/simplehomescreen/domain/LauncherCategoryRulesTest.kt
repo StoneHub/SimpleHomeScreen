@@ -1,6 +1,8 @@
 package com.stonecode.simplehomescreen.domain
 
+import com.stonecode.simplehomescreen.storage.CustomCategory
 import com.stonecode.simplehomescreen.storage.StoredAppId
+import com.stonecode.simplehomescreen.storage.toStoredAppId
 import com.stonecode.simplehomescreen.storage.Workspace
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -60,5 +62,66 @@ class LauncherCategoryRulesTest {
             DefaultCategories.Games.id,
             categorize(app.copy(componentName = "$packageName/.OtherActivity")).categoryId,
         )
+    }
+
+    @Test
+    fun appsFromAGalaxyPhoneLandOutsideOther() {
+        val examples = mapOf(
+            "com.wf.wellsfargomobile" to DefaultCategories.WorkAndFinance,
+            "com.konylabs.capitalone" to DefaultCategories.WorkAndFinance,
+            "com.citi.citimobile" to DefaultCategories.WorkAndFinance,
+            "com.squareup.cash" to DefaultCategories.WorkAndFinance,
+            "com.sec.android.app.clockpackage" to DefaultCategories.Tools,
+            "com.sec.android.app.popupcalculator" to DefaultCategories.Tools,
+            "com.samsung.android.app.contacts" to DefaultCategories.Tools,
+            "com.onepassword.android" to DefaultCategories.Tools,
+            "net.mullvad.mullvadvpn" to DefaultCategories.Tools,
+            "com.amazon.mShop.android.shopping" to DefaultCategories.ShoppingAndFood,
+            "com.chipotle.ordering" to DefaultCategories.ShoppingAndFood,
+            "com.samsung.android.oneconnect" to DefaultCategories.SmartHome,
+            "com.google.android.apps.chromecast.app" to DefaultCategories.SmartHome,
+            "com.irobot.home" to DefaultCategories.SmartHome,
+            "com.anthropic.claude" to DefaultCategories.AI,
+            "com.openai.chatgpt" to DefaultCategories.AI,
+            "com.google.android.apps.bard" to DefaultCategories.AI,
+            "com.sec.android.app.shealth" to DefaultCategories.Health,
+            "com.selectcomfort.SleepIQ" to DefaultCategories.Health,
+            "com.monroestone.wikiradius" to DefaultCategories.PersonalApps,
+            "net.stonehub.shadowspider" to DefaultCategories.PersonalApps,
+        )
+        for ((packageName, category) in examples) {
+            assertEquals(packageName, category.id, engine.categorize(packageName).categoryId)
+        }
+    }
+
+    @Test
+    fun keywordsCatchUnlistedAppsWithoutFalseFriends() {
+        fun category(packageName: String, label: String) =
+            engine.categorize(packageName, label = label).categoryId
+
+        assertEquals(DefaultCategories.ShoppingAndFood.id, category("com.example.pp", "Pizza Planet"))
+        assertEquals(DefaultCategories.WorkAndFinance.id, category("org.firstlocalbank.client", "First Local"))
+        assertEquals(DefaultCategories.SmartHome.id, category("com.example.lamp", "Porch Lights"))
+        assertEquals(DefaultCategories.Health.id, category("com.example.steps", "Daily Fitness"))
+        assertEquals(DefaultCategories.Other.id, category("com.flightaware.android.liveFlightTracker", "FlightAware"))
+        assertEquals(DefaultCategories.Other.id, category("com.example.planner", "Trip Planner"))
+    }
+
+    @Test
+    fun customCategoriesSitBeforeOtherAndAcceptOverrides() {
+        val app = AppId("com.example.feed/.Main", 0)
+        val workspace = Workspace(
+            customCategories = listOf(CustomCategory("custom:farm", "Farm")),
+            categoryOverrides = mapOf(
+                app.toStoredAppId() to "custom:farm",
+                StoredAppId("com.example.gone/.Main", 0) to "custom:deleted",
+            ),
+        )
+
+        val ids = workspace.categories().map { it.id.value }
+        assertEquals(listOf("custom:farm", "other"), ids.takeLast(2))
+        assertEquals(CategoryId("custom:farm"), workspace.categoryOverrideFor(app))
+        // An override to a category that no longer exists falls back to the rules.
+        assertEquals(null, workspace.categoryOverrideFor(AppId("com.example.gone/.Main", 0)))
     }
 }

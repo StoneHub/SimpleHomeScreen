@@ -294,6 +294,7 @@ private fun DrawerAppItem(
     AppMenuAnchor(
         packageName = app.packageName,
         dashboardAction = dashboardAction,
+        appId = app.appId,
         onClick = onClick,
         modifier = modifier.widthIn(min = 80.dp),
     ) {
