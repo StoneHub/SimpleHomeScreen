@@ -1,0 +1,17 @@
+Simple Home is a home-screen app (launcher) for Android 13 and newer. It pairs a dashboard you arrange yourself with category pages that sort your installed apps automatically, on the device.
+
+What it does:
+<ul>
+<li>Dashboard: pin apps and widgets to an editable grid. Placements survive a restart. In edit mode, drag an app to the screen edge to move it to another dashboard page.</li>
+<li>Hold empty space to edit the page, add a widget or rename the page. In edit mode, Auto sort reorders a page by smart ranking, most used, last used, name or icon color.</li>
+<li>Category pages: installed apps are grouped from Android app metadata and built-in package rules. Category pages can hold their own widgets.</li>
+<li>Optional usage access ranks apps within each category. It never rearranges the dashboard, and you can skip it.</li>
+<li>Searchable All Apps drawer</li>
+<li>Personal and work-profile apps are kept distinct</li>
+<li>Your system wallpaper shows through a frosted acrylic backdrop, with light and dark treatments and Material You colors</li>
+<li>Navigation: a minimal page header with dots, or a category strip along the bottom, switchable in Settings</li>
+</ul>
+
+Everything stays on the phone: no account, no cloud sync and no network access.
+
+Simple Home is in early development. Some planned pieces, such as manual category overrides and a guided first run, are not finished yet.
