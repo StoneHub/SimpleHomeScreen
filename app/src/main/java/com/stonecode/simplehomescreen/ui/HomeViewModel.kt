@@ -79,6 +79,9 @@ data class HomeState(
 
 private const val MAX_PAGE_NAME_LENGTH = 40
 
+/** Rows of most-used apps placed on a new dashboard, leaving the last row free for a widget. */
+private const val SEED_ROWS = 3
+
 class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     private val iconCache = IconCache(application)
@@ -441,6 +444,15 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             ).categoryId
         }.mapValues { (_, categoryApps) -> ranked(categoryApps.map { usageByApp.getValue(it.id) }) }
 
+        seedDashboardIfNew(
+            ranked = UsageRanking.rank(
+                usageByApp.values.filter { it.launchCount > 0 || it.lastUsedAtMillis != null },
+                nowMillis,
+                enabled = true,
+            ).map { it.app.appId },
+            hasUsageAccess = hasUsageAccess,
+        )
+
         val apps = tiles.values.toList()
         _state.update { current ->
             current.copy(
@@ -452,6 +464,29 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                 loading = false,
                 loadError = null
             )
+        }
+    }
+
+    /**
+     * Fills a brand-new dashboard with the most-used apps, once. Waits for usage access so the
+     * first fill reflects real use, and never refills a dashboard the user has cleared.
+     */
+    private fun seedDashboardIfNew(ranked: List<AppId>, hasUsageAccess: Boolean) {
+        if (preferencesStore.dashboardSeeded || recoveryRequired != null || dashboardEdit != null) return
+        if (workspace.dashboardItems.isNotEmpty()) {
+            preferencesStore.dashboardSeeded = true
+            return
+        }
+        if (!hasUsageAccess) return
+        val columns = _state.value.columns
+        val board = dashboard(columns)
+        var items = workspace.dashboardItems
+        ranked.take(columns * SEED_ROWS).forEach { appId ->
+            (board.pin(items, appId) as? DashboardChange.Success)?.let { items = it.items }
+        }
+        if (items.isNotEmpty() && saveDashboard(items)) {
+            preferencesStore.dashboardSeeded = true
+            showDashboard(columns)
         }
     }
 
