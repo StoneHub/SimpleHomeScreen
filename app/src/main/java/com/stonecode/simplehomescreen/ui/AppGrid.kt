@@ -37,6 +37,10 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.stonecode.simplehomescreen.R
@@ -99,25 +103,20 @@ internal fun AppCell(
         dashboardAction = dashboardAction,
         onClick = app?.launch,
         enabled = interactive,
-        modifier = modifier.size(96.dp).clip(RoundedCornerShape(18.dp)),
+        modifier = modifier.widthIn(max = 104.dp).fillMaxWidth().clip(RoundedCornerShape(18.dp)),
     ) {
         Column(
-            modifier = Modifier.fillMaxSize().padding(8.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            val iconModifier = Modifier.weight(1f, fill = false).size(54.dp)
+            val iconModifier = Modifier.size(LocalIconSize.current.iconDp)
             if (app != null) {
                 Image(bitmap = app.icon, contentDescription = label, modifier = iconModifier)
             } else {
                 Icon(Icons.Default.Apps, contentDescription = null, modifier = iconModifier)
             }
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall.copy(shadow = LocalWallpaperShadow.current),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            FittedLabel(label, MaterialTheme.typography.labelSmall.copy(shadow = LocalWallpaperShadow.current))
         }
     }
 }
@@ -192,3 +191,23 @@ internal fun AppCellPreview() {
         launch = {})
     AppCell(app = app)
 }
+
+/** One-line label that shrinks a little before it truncates, so narrow columns keep whole names. */
+@Composable
+private fun FittedLabel(text: String, style: TextStyle) {
+    var scale by remember(text) { mutableFloatStateOf(1f) }
+    Text(
+        text = text,
+        style = style.copy(fontSize = style.fontSize * scale),
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Ellipsis,
+        onTextLayout = { layout ->
+            if (layout.hasVisualOverflow && scale > MIN_LABEL_SCALE) {
+                scale = (scale - 0.08f).coerceAtLeast(MIN_LABEL_SCALE)
+            }
+        },
+    )
+}
+
+private const val MIN_LABEL_SCALE = 0.76f

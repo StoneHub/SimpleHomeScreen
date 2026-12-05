@@ -8,11 +8,11 @@ import org.junit.Test
 
 class PreferencesLogicTest {
     @Test
-    fun parsesKnownNavigationLayoutsAndFallsBackToMinimal() {
+    fun parsesKnownNavigationLayoutsAndFallsBackToCategoryStrip() {
         assertEquals(NavigationLayout.MINIMAL, parseNavigationLayout("minimal"))
         assertEquals(NavigationLayout.CATEGORY_STRIP, parseNavigationLayout("category_strip"))
-        assertEquals(NavigationLayout.MINIMAL, parseNavigationLayout(null))
-        assertEquals(NavigationLayout.MINIMAL, parseNavigationLayout("unknown_value"))
+        assertEquals(NavigationLayout.CATEGORY_STRIP, parseNavigationLayout(null))
+        assertEquals(NavigationLayout.CATEGORY_STRIP, parseNavigationLayout("unknown_value"))
     }
 
     @Test

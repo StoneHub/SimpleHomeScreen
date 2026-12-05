@@ -45,6 +45,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.stonecode.simplehomescreen.storage.IconSize
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 import com.stonecode.simplehomescreen.storage.NavigationLayout
 import androidx.compose.ui.input.pointer.pointerInput
@@ -390,6 +392,13 @@ fun HomeScreen(
                         .weight(1f)
                         .onSizeChanged { pagerSize = it }
                 ) { page ->
+                    val pageKey = if (page < dashboardPages) {
+                        dashboardPageKey(page)
+                    } else {
+                        categoryPageKey(categories.getOrNull(page - dashboardPages)?.category?.value.orEmpty())
+                    }
+                    val pageIconSize = state.pageIconSizes[pageKey] ?: IconSize.MEDIUM
+                    CompositionLocalProvider(LocalIconSize provides pageIconSize) {
                     if (page < dashboardPages) {
                         DashboardPage(
                             state = state,
@@ -427,6 +436,8 @@ fun HomeScreen(
                             onRejected = { showMessage(R.string.dashboard_invalid_drop) },
                             pageName = state.dashboardPageNames[page].orEmpty(),
                             onRename = { name -> reportEdit(viewModel.renameDashboardPage(page, name)) },
+                            iconSize = pageIconSize,
+                            onIconSize = { viewModel.setPageIconSize(pageKey, it) },
                             onAutoSort = { mode ->
                                 val usageBased = mode != AppSortMode.ALPHABETICAL && mode != AppSortMode.ICON_COLOR
                                 if (usageBased && state.showUsageAccessPrompt) {
@@ -451,7 +462,10 @@ fun HomeScreen(
                                 if (status == DashboardEditStatus.SAVED) widgetController.deleteId(widget.appWidgetId)
                                 reportEdit(status)
                             },
+                            iconSize = pageIconSize,
+                            onIconSize = { viewModel.setPageIconSize(pageKey, it) },
                         )
+                    }
                     }
                 }
 

@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.stonecode.simplehomescreen.R
+import com.stonecode.simplehomescreen.storage.IconSize
 import com.stonecode.simplehomescreen.storage.DASHBOARD_ROWS
 import com.stonecode.simplehomescreen.storage.DashboardEdit
 import com.stonecode.simplehomescreen.storage.DashboardItem
@@ -127,6 +128,8 @@ internal fun DashboardPage(
     pageName: String,
     onRename: (String) -> Unit,
     onAutoSort: (AppSortMode) -> Unit,
+    iconSize: IconSize = IconSize.MEDIUM,
+    onIconSize: (IconSize) -> Unit = {},
 ) {
     var renaming by remember { mutableStateOf(false) }
     var sortMenu by remember { mutableStateOf(false) }
@@ -319,6 +322,10 @@ internal fun DashboardPage(
                                 renaming = true
                             },
                         )
+                        IconSizeMenuItems(iconSize) {
+                            menuPosition = null
+                            onIconSize(it)
+                        }
                     }
                 }
             }

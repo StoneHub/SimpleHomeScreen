@@ -5,6 +5,9 @@ import android.content.Context
 import android.content.pm.LauncherApps
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.drawable.Drawable
 import android.os.UserHandle
 import androidx.collection.LruCache
@@ -56,15 +59,63 @@ class IconCache(
 
     private fun Drawable.renderBitmap(): Bitmap {
         val sizePx = ICON_SIZE_PX
-        return Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888).also { bmp ->
+        val raw = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888).also { bmp ->
             val canvas = Canvas(bmp)
             setBounds(0, 0, sizePx, sizePx)
             draw(canvas)
+        }
+        return raw.fillToEdges()
+    }
+
+    /**
+     * Old-style (non-adaptive) icons often arrive with wide transparent margins, so they look
+     * smaller than their neighbours. Crop to the visible pixels and scale them back up to the
+     * same footprint as an adaptive icon. Icons that already fill the canvas are left alone.
+     */
+    private fun Bitmap.fillToEdges(): Bitmap {
+        val pixels = IntArray(width * height)
+        getPixels(pixels, 0, width, 0, 0, width, height)
+        var left = width
+        var top = height
+        var right = -1
+        var bottom = -1
+        for (y in 0 until height) {
+            for (x in 0 until width) {
+                if (pixels[y * width + x] ushr 24 > VISIBLE_ALPHA) {
+                    if (x < left) left = x
+                    if (x > right) right = x
+                    if (y < top) top = y
+                    if (y > bottom) bottom = y
+                }
+            }
+        }
+        if (right < 0) return this
+        val content = Rect(left, top, right + 1, bottom + 1)
+        val longest = maxOf(content.width(), content.height())
+        if (longest >= width * FILLED_SHARE) return this
+
+        val target = width * TARGET_SHARE
+        val scale = target / longest
+        val drawnWidth = content.width() * scale
+        val drawnHeight = content.height() * scale
+        val destination = RectF(
+            (width - drawnWidth) / 2f,
+            (height - drawnHeight) / 2f,
+            (width + drawnWidth) / 2f,
+            (height + drawnHeight) / 2f,
+        )
+        return Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { scaled ->
+            Canvas(scaled).drawBitmap(this, content, destination, Paint(Paint.FILTER_BITMAP_FLAG))
         }
     }
 
     private companion object {
         const val DEFAULT_MAX_ENTRIES = 256
-        const val ICON_SIZE_PX = 96
+        const val ICON_SIZE_PX = 160
+        const val VISIBLE_ALPHA = 24
+        /** Icons whose visible part spans at least this share of the canvas count as full size. */
+        const val FILLED_SHARE = 0.86f
+        /** Footprint of a system-masked adaptive icon, which legacy icons are scaled to match. */
+        const val TARGET_SHARE = 0.92f
     }
 }
