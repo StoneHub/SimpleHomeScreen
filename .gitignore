@@ -15,3 +15,9 @@
 .externalNativeBuild
 .cxx
 local.properties
+
+# Per-machine agent and IDE state
+.claude/settings.local.json
+/.idea/deploymentTargetSelector.xml
+/.idea/copilot.data.migration.*.xml
+/.idea/appInsightsSettings.xml
