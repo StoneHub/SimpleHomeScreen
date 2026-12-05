@@ -13,7 +13,7 @@
 ## Product Philosophy
 
 - **Stable Dashboard:** Pin apps and widgets to an editable grid. Drag app shortcuts to the edge in edit mode to move between Dashboard pages. Placements survive a restart. Hold empty space to edit, add a widget or rename the page; in edit mode, **Auto sort** reorders a page by smart ranking, most used, last used, name or icon color. Category pages can hold their own widgets too.
-- **Deterministic Category Pages:** Installed apps are organized locally from Android metadata and maintained package rules—no cloud sync, no opaque ML. Optional usage access ranks apps *within* each category; user-facing category overrides are planned.
+- **Deterministic Category Pages:** Installed apps are organized locally from Android metadata, maintained package rules and name keywords—no cloud sync, no opaque ML—into Games, Work & Finance, Communication, Media, Shopping & Food, Smart Home & Devices, AI, Health & Fitness, Tools, Personal Apps and Other. Hold any app and choose **Move to category** to put it somewhere else or in a new category of your own; hold empty space on your own category's page to rename or delete it. Optional usage access ranks apps *within* each category.
 - **Polarized Acrylic Surface:** Shows your live Android system wallpaper through a two-layer polarized acrylic backdrop (opposing light-catching frost and contrast absorption layers) with separate light and dark treatments.
 - **Configurable Navigation:** Switch live in Settings between a **Minimal** header + indicator dots or a horizontal **Category Strip** at the bottom.
 - **Searchable All-Apps Drawer & Work-Profile Identity:** Profile-safe `AppId` (`componentName` + `userSerial`) keeps personal and work-profile apps distinct across grids, ranking, and persistence.

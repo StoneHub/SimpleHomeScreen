@@ -34,6 +34,8 @@ import com.stonecode.simplehomescreen.BuildConfig
 import com.stonecode.simplehomescreen.R
 import com.stonecode.simplehomescreen.domain.DefaultCategories
 import com.stonecode.simplehomescreen.storage.PreferencesStore
+import com.stonecode.simplehomescreen.storage.WorkspaceLoadResult
+import com.stonecode.simplehomescreen.storage.WorkspaceStore
 
 class SettingsActivity : ComponentActivity() {
     private val defaultLauncher = DefaultLauncherRequest(this)
@@ -200,12 +202,18 @@ private fun GridColumnsSlider(preferencesStore: PreferencesStore) {
 
 @Composable
 private fun CategoryVisibilityToggles(preferencesStore: PreferencesStore) {
+    val context = LocalContext.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 4.dp)
     ) {
-        DefaultCategories.all.forEach { category ->
+        // Settings only reads the workspace, for the names of the user's own categories.
+        val categories = remember {
+            (WorkspaceStore(context).loadWorkspace() as? WorkspaceLoadResult.Loaded)?.workspace?.categories()
+                ?: DefaultCategories.all
+        }
+        categories.forEach { category ->
             var checked by remember { mutableStateOf(preferencesStore.isCategoryVisible(category.id)) }
             Row(
                 modifier = Modifier

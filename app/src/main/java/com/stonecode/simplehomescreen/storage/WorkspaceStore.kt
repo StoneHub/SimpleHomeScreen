@@ -1,6 +1,7 @@
 package com.stonecode.simplehomescreen.storage
 
 import android.content.Context
+import com.stonecode.simplehomescreen.domain.AppCategory
 import com.stonecode.simplehomescreen.domain.AppId
 import com.stonecode.simplehomescreen.domain.CategoryId
 import com.stonecode.simplehomescreen.domain.DefaultCategories
@@ -60,13 +61,22 @@ data class CategoryWidget(
     val heightDp: Int
 )
 
+/** A category the user created. Its id starts with [CUSTOM_CATEGORY_PREFIX]. */
+data class CustomCategory(
+    val id: String,
+    val name: String
+)
+
+internal const val CUSTOM_CATEGORY_PREFIX = "custom:"
+
 data class Workspace(
     val schemaVersion: Int = CURRENT_SCHEMA_VERSION,
     val dashboardItems: List<DashboardItem> = emptyList(),
     val categoryOverrides: Map<StoredAppId, String> = emptyMap(),
     val categoryWidgets: List<CategoryWidget> = emptyList(),
     /** User-chosen dashboard page names, keyed by page index. Unnamed pages are absent. */
-    val dashboardPageNames: Map<Int, String> = emptyMap()
+    val dashboardPageNames: Map<Int, String> = emptyMap(),
+    val customCategories: List<CustomCategory> = emptyList()
 ) {
     init {
         require(schemaVersion == CURRENT_SCHEMA_VERSION) {
@@ -77,7 +87,14 @@ data class Workspace(
     internal fun categoryOverrideFor(appId: AppId): CategoryId? {
         val savedId = categoryOverrides[appId.toStoredAppId()]
         // Keep unrecognized IDs on disk without hiding their apps from the built-in pages.
-        return DefaultCategories.all.firstOrNull { it.id.value == savedId }?.id
+        return categories().firstOrNull { it.id.value == savedId }?.id
+    }
+
+    /** Every category in page order: built-ins, then the user's own, with Other last. */
+    internal fun categories(): List<AppCategory> {
+        val custom = customCategories.map { AppCategory(CategoryId(it.id), it.name) }
+        val builtIn = DefaultCategories.all.filterNot { it == DefaultCategories.Other }
+        return builtIn + custom + DefaultCategories.Other
     }
 
     companion object {

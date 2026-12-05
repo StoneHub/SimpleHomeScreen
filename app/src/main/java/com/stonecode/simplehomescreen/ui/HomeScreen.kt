@@ -70,6 +70,9 @@ import androidx.compose.animation.Crossfade
 import com.stonecode.simplehomescreen.domain.AppSortMode
 import kotlin.math.roundToInt
 import com.stonecode.simplehomescreen.domain.CategoryId
+import com.stonecode.simplehomescreen.domain.AppCategory
+import com.stonecode.simplehomescreen.domain.AppId
+import com.stonecode.simplehomescreen.storage.CUSTOM_CATEGORY_PREFIX
 
 private const val MIN_CATEGORY_WIDGET_DP = 72
 private const val MAX_CATEGORY_WIDGET_DP = 420
@@ -300,6 +303,11 @@ fun HomeScreen(
         context.startActivity(Intent(context, SettingsActivity::class.java))
     }
 
+    var movingApp by remember { mutableStateOf<AppId?>(null) }
+    var renamingCategory by remember { mutableStateOf<AppCategory?>(null) }
+    var deletingCategory by remember { mutableStateOf<AppCategory?>(null) }
+
+    CompositionLocalProvider(LocalMoveToCategory provides { appId -> movingApp = appId }) {
     PolarizedAcrylicBackdrop(modifier = modifier) {
         Scaffold(containerColor = Color.Transparent) { padding ->
             Column(
@@ -464,6 +472,11 @@ fun HomeScreen(
                             },
                             iconSize = pageIconSize,
                             onIconSize = { viewModel.setPageIconSize(pageKey, it) },
+                            customCategory = state.categories.firstOrNull {
+                                it.id == category && it.id.value.startsWith(CUSTOM_CATEGORY_PREFIX)
+                            },
+                            onRenameCategory = { renamingCategory = it },
+                            onDeleteCategory = { deletingCategory = it },
                         )
                     }
                     }
@@ -532,6 +545,55 @@ fun HomeScreen(
             }),
             onAddWidget = { startWidgetPicker() },
             dashboardAction = ::dashboardAction
+        )
+    }
+    }
+
+    movingApp?.let { appId ->
+        // An app uninstalled while its menu was open has nothing left to move.
+        val choice = viewModel.categoryChoice(appId) ?: return@let
+        val label = state.apps.firstOrNull { it.appId == appId }?.label ?: appId.componentName.substringBefore('/')
+        MoveToCategoryDialog(
+            appLabel = label,
+            categories = state.categories,
+            choice = choice,
+            onPick = { category ->
+                movingApp = null
+                reportEdit(viewModel.moveAppToCategory(appId, category))
+            },
+            onCreate = { name ->
+                movingApp = null
+                val created = viewModel.createCategory(name)
+                reportEdit(
+                    if (created == null) DashboardEditStatus.FAILED else viewModel.moveAppToCategory(appId, created),
+                )
+            },
+            onDismiss = { movingApp = null },
+        )
+    }
+    renamingCategory?.let { category ->
+        CategoryNameDialog(
+            title = stringResource(R.string.category_rename),
+            initial = category.displayName,
+            confirmLabel = stringResource(R.string.save),
+            onDismiss = { renamingCategory = null },
+            onSave = { name ->
+                renamingCategory = null
+                reportEdit(viewModel.renameCategory(category.id, name))
+            },
+        )
+    }
+    deletingCategory?.let { category ->
+        DeleteCategoryDialog(
+            name = category.displayName,
+            hasWidgets = !state.categoryWidgets[category.id].isNullOrEmpty(),
+            onDismiss = { deletingCategory = null },
+            onDelete = {
+                deletingCategory = null
+                val widgetIds = viewModel.deleteCategory(category.id)
+                widgetIds?.forEach(widgetController::deleteId)
+                reportEdit(if (widgetIds == null) DashboardEditStatus.FAILED else DashboardEditStatus.SAVED)
+            },
         )
     }
 }

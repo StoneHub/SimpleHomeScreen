@@ -59,7 +59,8 @@ class WorkspaceFileStoreTest {
                     heightDp = 180
                 )
             ),
-            dashboardPageNames = mapOf(0 to "Home", 2 to "Work \"stuff\"")
+            dashboardPageNames = mapOf(0 to "Home", 2 to "Work \"stuff\""),
+            customCategories = listOf(CustomCategory("custom:farm", "Farm"))
         )
 
         assertEquals(WorkspaceSaveResult.Saved, store.save(expected))

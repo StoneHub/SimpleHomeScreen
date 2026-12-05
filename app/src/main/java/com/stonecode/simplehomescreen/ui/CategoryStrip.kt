@@ -21,6 +21,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Devices
+import androidx.compose.material.icons.rounded.MonitorHeart
+import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.Person
@@ -50,6 +54,10 @@ internal fun categoryIcon(id: CategoryId): ImageVector = when (id.value) {
     "work_finance" -> Icons.Rounded.Work
     "communication" -> Icons.AutoMirrored.Rounded.Chat
     "media" -> Icons.Rounded.PlayCircle
+    "shopping_food" -> Icons.Rounded.ShoppingCart
+    "smart_home" -> Icons.Rounded.Devices
+    "ai" -> Icons.Rounded.AutoAwesome
+    "health" -> Icons.Rounded.MonitorHeart
     "tools" -> Icons.Rounded.Build
     "personal_apps" -> Icons.Rounded.Person
     "other" -> Icons.Rounded.Apps

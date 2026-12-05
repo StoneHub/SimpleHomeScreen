@@ -17,6 +17,7 @@ enum class CategoryAssignmentSource {
     PLATFORM_METADATA,
     EXACT_PACKAGE_RULE,
     PACKAGE_PREFIX_RULE,
+    KEYWORD_RULE,
     SYSTEM_APP_FALLBACK,
     DEFAULT,
 }
@@ -44,9 +45,43 @@ data class PackagePrefixRule(
     internal fun description(): String = "$normalizedPrefix.*"
 }
 
+/**
+ * A word that suggests a category when it appears in an app's package name or label. It matches
+ * a whole word, or with [partial] also part of one ("mybank", "pizzahut"). Partial matching is
+ * only for words that can't hide inside unrelated ones ("light" would match "flight").
+ */
+data class KeywordRule(
+    val keyword: String,
+    val categoryId: CategoryId,
+    val partial: Boolean = false,
+) {
+    private val normalized = keyword.trim().lowercase()
+
+    init {
+        require(normalized.isNotBlank() && normalized.none(Char::isWhitespace)) { "keyword must be one word" }
+    }
+
+    internal fun matches(words: List<String>): Boolean =
+        words.any { word -> word == normalized || (partial && normalized in word) }
+
+    internal fun description(): String = "keyword:$normalized"
+}
+
+/** Lower-case words from a package name and label: "com.chase.sig.android" -> chase, sig. */
+internal fun categoryWords(packageName: String, label: String): List<String> {
+    val packageWords = packageName.lowercase().split('.', '_', '-')
+        .filterNot { it in ignoredPackageWords }
+    val labelWords = label.lowercase().split(Regex("[^\\p{L}\\p{N}]+"))
+    return (packageWords + labelWords).filter { it.length > 1 }.distinct()
+}
+
+private val ignoredPackageWords = setOf("com", "org", "net", "android", "app", "apps", "mobile")
+
 data class CategoryRuleSet(
     val exactPackageRules: Map<String, CategoryId> = emptyMap(),
     val packagePrefixRules: List<PackagePrefixRule> = emptyList(),
+    /** Checked in order after exact, metadata and prefix rules; the first match wins. */
+    val keywordRules: List<KeywordRule> = emptyList(),
     val metadataRules: Map<AppMetadataCategory, CategoryId> = defaultMetadataRules,
     val systemAppCategory: CategoryId = DefaultCategories.Tools.id,
     val fallbackCategory: CategoryId = DefaultCategories.Other.id,
@@ -78,6 +113,7 @@ class CategoryRuleEngine(
         metadataCategory: AppMetadataCategory = AppMetadataCategory.UNDEFINED,
         isSystemApp: Boolean = false,
         override: CategoryId? = null,
+        label: String = "",
     ): CategoryAssignment {
         require(packageName.isNotBlank()) { "packageName must not be blank" }
 
@@ -109,6 +145,17 @@ class CategoryRuleEngine(
                 source = CategoryAssignmentSource.PACKAGE_PREFIX_RULE,
                 matchedRule = it.description(),
             )
+        }
+
+        if (rules.keywordRules.isNotEmpty()) {
+            val words = categoryWords(normalizedPackageName, label)
+            rules.keywordRules.firstOrNull { it.matches(words) }?.let {
+                return CategoryAssignment(
+                    categoryId = it.categoryId,
+                    source = CategoryAssignmentSource.KEYWORD_RULE,
+                    matchedRule = it.description(),
+                )
+            }
         }
 
         if (isSystemApp) {

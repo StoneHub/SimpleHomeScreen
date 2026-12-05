@@ -84,4 +84,31 @@ class CategoryRuleEngineTest {
         assertEquals(DefaultCategories.Other.id, ordinary.categoryId)
         assertEquals(CategoryAssignmentSource.DEFAULT, ordinary.source)
     }
+
+    @Test
+    fun `keywords match whole words unless marked partial, after prefix rules and before system apps`() {
+        val keywordCategory = CategoryId("keyword")
+        val partialCategory = CategoryId("partial")
+        val keywords = CategoryRuleEngine(
+            CategoryRuleSet(
+                packagePrefixRules = listOf(PackagePrefixRule("com.monroe.apps", prefixCategory)),
+                keywordRules = listOf(
+                    KeywordRule("bank", partialCategory, partial = true),
+                    KeywordRule("light", keywordCategory),
+                ),
+            ),
+        )
+
+        val label = keywords.categorize("com.example.x", label = "Porch Light", isSystemApp = true)
+        assertEquals(keywordCategory, label.categoryId)
+        assertEquals(CategoryAssignmentSource.KEYWORD_RULE, label.source)
+        assertEquals("keyword:light", label.matchedRule)
+        // A whole-word keyword does not match inside another word.
+        assertEquals(
+            CategoryAssignmentSource.SYSTEM_APP_FALLBACK,
+            keywords.categorize("com.example.flightaware", label = "FlightAware", isSystemApp = true).source,
+        )
+        assertEquals(partialCategory, keywords.categorize("com.mybankapp.client").categoryId)
+        assertEquals(prefixCategory, keywords.categorize("com.monroe.apps.bank").categoryId)
+    }
 }

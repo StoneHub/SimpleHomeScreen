@@ -27,6 +27,10 @@ object DefaultCategories {
     val WorkAndFinance = AppCategory(CategoryId("work_finance"), "Work & Finance")
     val Communication = AppCategory(CategoryId("communication"), "Communication")
     val Media = AppCategory(CategoryId("media"), "Media")
+    val ShoppingAndFood = AppCategory(CategoryId("shopping_food"), "Shopping & Food")
+    val SmartHome = AppCategory(CategoryId("smart_home"), "Smart Home & Devices")
+    val AI = AppCategory(CategoryId("ai"), "AI")
+    val Health = AppCategory(CategoryId("health"), "Health & Fitness")
     val Tools = AppCategory(CategoryId("tools"), "Tools")
     val PersonalApps = AppCategory(CategoryId("personal_apps"), "Personal Apps")
     val Other = AppCategory(CategoryId("other"), "Other")
@@ -36,6 +40,10 @@ object DefaultCategories {
         WorkAndFinance,
         Communication,
         Media,
+        ShoppingAndFood,
+        SmartHome,
+        AI,
+        Health,
         Tools,
         PersonalApps,
         Other,
