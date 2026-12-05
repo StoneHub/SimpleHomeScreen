@@ -60,6 +60,7 @@ internal fun AppDrawer(
         contentColor = MaterialTheme.colorScheme.onSurface,
         tonalElevation = 0.dp
     ) {
+        CompositionLocalProvider(LocalWallpaperShadow provides null) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -150,7 +151,8 @@ internal fun AppDrawer(
             }
         }
     }
-}
+    }
+    }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Preview

@@ -114,7 +114,7 @@ internal fun AppCell(
             }
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.labelSmall.copy(shadow = LocalWallpaperShadow.current),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
