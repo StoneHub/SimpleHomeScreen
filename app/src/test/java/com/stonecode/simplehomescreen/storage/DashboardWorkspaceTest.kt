@@ -32,6 +32,42 @@ class DashboardWorkspaceTest {
     }
 
     @Test
+    fun pinFillsTheVisibleRowsOfEveryPageBeforeTheRowsBelow() {
+        // Two columns, four saved rows, two of them on screen.
+        val board = DashboardWorkspace(GridSize(2, 4), fillRows = 2)
+        val secondPage = DashboardItem.AppShortcut(
+            id = "page-two", appId = StoredAppId("example.page2/.Main", 0), position = GridPosition(1, 0, 0),
+        )
+        var items: List<DashboardItem> = listOf(secondPage)
+        repeat(7) { index -> items = success(board.pin(items, AppId("example.app$index/.Main", 0))) }
+
+        val placed = items.drop(1).map { it.position }
+        assertEquals(
+            listOf(
+                GridPosition(0, 0, 0), GridPosition(0, 1, 0), GridPosition(0, 0, 1), GridPosition(0, 1, 1),
+                GridPosition(1, 1, 0), GridPosition(1, 0, 1), GridPosition(1, 1, 1),
+            ),
+            placed,
+        )
+        val overflow = success(board.pin(items, AppId("example.overflow/.Main", 0)))
+        assertEquals(GridPosition(0, 0, 2), overflow.last().position)
+    }
+
+    @Test
+    fun moveToAnotherPagePrefersAVisibleRow() {
+        val board = DashboardWorkspace(GridSize(2, 4), fillRows = 2)
+        val blockers = listOf(
+            DashboardItem.AppShortcut("b1", StoredAppId("example.b1/.Main", 0), GridPosition(1, 0, 0)),
+            DashboardItem.AppShortcut("b2", StoredAppId("example.b2/.Main", 0), GridPosition(1, 1, 0)),
+        )
+        // Moving from row 3 lands on row 1 of the next page, not on row 3 below the screen.
+        val mover = DashboardItem.AppShortcut("m", StoredAppId("example.m/.Main", 0), GridPosition(0, 1, 3))
+        val moved = success(board.edit(blockers + mover, "m", DashboardEdit.MoveToPage(1)))
+
+        assertEquals(GridPosition(1, 0, 1), moved.last().position)
+    }
+
+    @Test
     fun pinRejectsAFullGrid() {
         val oneCellDashboard = DashboardWorkspace(GridSize(1, 1))
         val full = success(oneCellDashboard.pin(emptyList(), app))

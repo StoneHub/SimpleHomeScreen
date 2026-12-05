@@ -60,7 +60,10 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.stonecode.simplehomescreen.R
 import com.stonecode.simplehomescreen.storage.IconSize
-import com.stonecode.simplehomescreen.storage.DASHBOARD_ROWS
+import com.stonecode.simplehomescreen.storage.MAX_DASHBOARD_ROWS
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.sp
+import kotlin.math.floor
 import com.stonecode.simplehomescreen.storage.DashboardEdit
 import com.stonecode.simplehomescreen.storage.DashboardItem
 import com.stonecode.simplehomescreen.storage.GridSpan
@@ -94,21 +97,50 @@ private val EditBarHeight = 48.dp
 private val BottomPadding = 8.dp
 private val MinRowHeight = 68.dp
 internal val DashboardCellPadding = 4.dp
+private val DashboardAppPadding = 2.dp
+private const val MIN_FIT_ROWS = 4
 
 private class PageCoordinates {
     var page: LayoutCoordinates? = null
     var grid: LayoutCoordinates? = null
 }
 
-internal fun dashboardCellSize(width: Dp, height: Dp, columns: Int) = DpSize(
-    width = ((width - SidePadding * 2) / columns).coerceAtLeast(1.dp),
-    height = ((height - TopPadding - BottomPadding - EditBarHeight) / DASHBOARD_ROWS).coerceAtLeast(MinRowHeight),
+/** One dashboard row: an app's icon and one-line label, with the cell's padding. */
+private fun Density.dashboardRowHeight(iconSize: IconSize): Dp =
+    iconSize.iconDp + AppCellVerticalChrome + AppLabelLineHeight.toDp() + DashboardAppPadding * 2
+
+/** Cell size and how many rows of apps fit a dashboard page at its icon size. */
+internal data class DashboardMetrics(val cell: DpSize, val fitRows: Int)
+
+/** [height] is the page's height without the edit bar. */
+internal fun Density.dashboardMetrics(width: Dp, height: Dp, columns: Int, iconSize: IconSize): DashboardMetrics {
+    val gridHeight = height - TopPadding - BottomPadding
+    val fitRows = floor(gridHeight / dashboardRowHeight(iconSize)).toInt()
+        .coerceIn(MIN_FIT_ROWS, MAX_DASHBOARD_ROWS)
+    return DashboardMetrics(
+        cell = DpSize(
+            width = ((width - SidePadding * 2) / columns).coerceAtLeast(1.dp),
+            height = (gridHeight / fitRows).coerceAtLeast(MinRowHeight),
+        ),
+        fitRows = fitRows,
+    )
+}
+
+internal fun widgetSpan(minWidth: Dp, minHeight: Dp, cell: DpSize, columns: Int, rows: Int) = GridSpan(
+    columns = ceil((minWidth + DashboardCellPadding * 2) / cell.width).toInt().coerceIn(1, columns),
+    rows = ceil((minHeight + DashboardCellPadding * 2) / cell.height).toInt().coerceIn(1, rows),
 )
 
-internal fun widgetSpan(minWidth: Dp, minHeight: Dp, cell: DpSize, columns: Int) = GridSpan(
-    columns = ceil((minWidth + DashboardCellPadding * 2) / cell.width).toInt().coerceIn(1, columns),
-    rows = ceil((minHeight + DashboardCellPadding * 2) / cell.height).toInt().coerceIn(1, DASHBOARD_ROWS),
-)
+/** Rows a page draws: all that fit, plus any further down that saved items still use. */
+private fun drawnRows(fitRows: Int, items: List<DashboardItem>): Int =
+    maxOf(fitRows, items.maxOfOrNull { it.position.row + it.span.rows } ?: 0)
+        .coerceAtMost(MAX_DASHBOARD_ROWS)
+
+private fun DashboardEdit.fitsRows(item: DashboardItem, rows: Int): Boolean = when (this) {
+    is DashboardEdit.Move -> position.row + item.span.rows <= rows
+    is DashboardEdit.Resize -> item.position.row + span.rows <= rows
+    is DashboardEdit.MoveToPage -> true
+}
 
 @Composable
 internal fun DashboardPage(
@@ -130,6 +162,7 @@ internal fun DashboardPage(
     onAutoSort: (AppSortMode) -> Unit,
     iconSize: IconSize = IconSize.MEDIUM,
     onIconSize: (IconSize) -> Unit = {},
+    onFitRows: (Int) -> Unit = {},
 ) {
     var renaming by remember { mutableStateOf(false) }
     var sortMenu by remember { mutableStateOf(false) }
@@ -145,7 +178,14 @@ internal fun DashboardPage(
     val haptics = LocalHapticFeedback.current
     val coords = remember { PageCoordinates() }
     BoxWithConstraints(Modifier.fillMaxSize().onPlaced { coords.page = it }) {
-        val cell = dashboardCellSize(maxWidth, maxHeight, state.columns)
+        // The edit bar takes the space the All Apps button leaves, so the grid doesn't move.
+        val metrics = density.dashboardMetrics(
+            maxWidth, if (editing) maxHeight - EditBarHeight else maxHeight, state.columns, iconSize,
+        )
+        val cell = metrics.cell
+        val rows = drawnRows(metrics.fitRows, items)
+        val reportFitRows by rememberUpdatedState(onFitRows)
+        LaunchedEffect(metrics.fitRows) { reportFitRows(metrics.fitRows) }
         // Long-press anywhere on the page that isn't an app or widget opens the menu,
         // including the margins, the gaps between rows and the space below the grid.
         val emptySpaceMenu = if (editing) Modifier else Modifier.pointerInput(cell, rtl, state.columns) {
@@ -175,6 +215,82 @@ internal fun DashboardPage(
         }
         var drop by remember(editing, cell, items) { mutableStateOf<DashboardDrop?>(null) }
         Column(Modifier.fillMaxSize().then(emptySpaceMenu).padding(horizontal = SidePadding)) {
+            Column(
+                modifier = Modifier.fillMaxWidth()
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(top = TopPadding, bottom = BottomPadding),
+            ) {
+                Box(Modifier.fillMaxWidth().height(cell.height * rows).clipToBounds().onPlaced { coords.grid = it }) {
+                    for (item in items) {
+                        key(item.id) {
+                            Box(
+                                modifier = Modifier
+                                    .offset(cell.width * item.position.column, cell.height * item.position.row)
+                                    .size(cell.width * item.span.columns, cell.height * item.span.rows)
+                                    .padding(if (item is DashboardItem.Widget) DashboardCellPadding else DashboardAppPadding)
+                                    .clipToBounds(),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                val info = (item as? DashboardItem.Widget)?.let {
+                                    controller.getAppWidgetInfo(it.appWidgetId)
+                                }
+                                when (item) {
+                                    is DashboardItem.AppShortcut -> DashboardApp(item, state, onRemove, editing)
+                                    is DashboardItem.Widget -> DashboardWidget(
+                                        item,
+                                        controller,
+                                        info,
+                                        committedSize = if (editing) null else widgetCellSize(cell, item.span),
+                                        editing = editing,
+                                    )
+                                }
+                                if (editing) {
+                                    val label = when (item) {
+                                        is DashboardItem.AppShortcut ->
+                                            state.appsById[item.appId]?.label ?: item.appId.componentName.substringBefore('/')
+                                        is DashboardItem.Widget ->
+                                            info?.loadLabel(packages) ?: stringResource(R.string.dashboard_widget)
+                                    }
+                                    val resizeLimits = if (info != null) {
+                                        with(density) { widgetResizeLimits(info, cell, state.columns, rows) }
+                                    } else null
+                                    DashboardEditHandles(
+                                        item = item,
+                                        label = label,
+                                        cell = cell,
+                                        columns = state.columns,
+                                        resizeLimits = resizeLimits,
+                                        onPreview = { edit ->
+                                            drop = edit?.let {
+                                                val valid = it.fitsRows(item, rows) &&
+                                                    resizeLimits.allow(item, it) && canStage(item.id, it)
+                                                DashboardDrop(item, it, valid)
+                                            }
+                                        },
+                                        onDrop = { edit ->
+                                            if (!edit.fitsRows(item, rows) || !resizeLimits.allow(item, edit) ||
+                                                !onStage(item.id, edit)
+                                            ) {
+                                                onRejected()
+                                            }
+                                        },
+                                    )
+                                    if (item is DashboardItem.Widget) {
+                                        RemoveWidgetButton { onRemove(item) }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (editing) DashboardEditGrid(state.columns, rows) { drop }
+                }
+                if (!editing && state.unplacedDashboardItems.isNotEmpty()) {
+                    TextButton(onClick = { showUnplaced = true }) {
+                        Text(stringResource(R.string.dashboard_unplaced))
+                    }
+                }
+            }
             if (editing) {
                 Row(
                     modifier = Modifier.fillMaxWidth().height(EditBarHeight),
@@ -217,82 +333,6 @@ internal fun DashboardPage(
                     Spacer(Modifier.weight(1f))
                     TextButton(onClick = onCancel) { Text(stringResource(android.R.string.cancel)) }
                     TextButton(onClick = onDone) { Text(stringResource(R.string.dashboard_done)) }
-                }
-            } else {
-                // Keep the grid in the same position when entering and leaving edit mode.
-                Spacer(Modifier.fillMaxWidth().height(EditBarHeight))
-            }
-            Column(
-                modifier = Modifier.fillMaxWidth()
-                    .weight(1f)
-                    .verticalScroll(rememberScrollState())
-                    .padding(top = TopPadding, bottom = if (editing) TopPadding else BottomPadding),
-            ) {
-                Box(Modifier.fillMaxWidth().height(cell.height * DASHBOARD_ROWS).clipToBounds().onPlaced { coords.grid = it }) {
-                    for (item in items) {
-                        key(item.id) {
-                            Box(
-                                modifier = Modifier
-                                    .offset(cell.width * item.position.column, cell.height * item.position.row)
-                                    .size(cell.width * item.span.columns, cell.height * item.span.rows)
-                                    .padding(DashboardCellPadding)
-                                    .clipToBounds(),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                val info = (item as? DashboardItem.Widget)?.let {
-                                    controller.getAppWidgetInfo(it.appWidgetId)
-                                }
-                                when (item) {
-                                    is DashboardItem.AppShortcut -> DashboardApp(item, state, onRemove, editing)
-                                    is DashboardItem.Widget -> DashboardWidget(
-                                        item,
-                                        controller,
-                                        info,
-                                        committedSize = if (editing) null else widgetCellSize(cell, item.span),
-                                        editing = editing,
-                                    )
-                                }
-                                if (editing) {
-                                    val label = when (item) {
-                                        is DashboardItem.AppShortcut ->
-                                            state.appsById[item.appId]?.label ?: item.appId.componentName.substringBefore('/')
-                                        is DashboardItem.Widget ->
-                                            info?.loadLabel(packages) ?: stringResource(R.string.dashboard_widget)
-                                    }
-                                    val resizeLimits = if (info != null) {
-                                        with(density) { widgetResizeLimits(info, cell, state.columns) }
-                                    } else null
-                                    DashboardEditHandles(
-                                        item = item,
-                                        label = label,
-                                        cell = cell,
-                                        columns = state.columns,
-                                        resizeLimits = resizeLimits,
-                                        onPreview = { edit ->
-                                            drop = edit?.let {
-                                                val valid = resizeLimits.allow(item, it) && canStage(item.id, it)
-                                                DashboardDrop(item, it, valid)
-                                            }
-                                        },
-                                        onDrop = { edit ->
-                                            if (!resizeLimits.allow(item, edit) || !onStage(item.id, edit)) {
-                                                onRejected()
-                                            }
-                                        },
-                                    )
-                                    if (item is DashboardItem.Widget) {
-                                        RemoveWidgetButton { onRemove(item) }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    if (editing) DashboardEditGrid(state.columns) { drop }
-                }
-                if (!editing && state.unplacedDashboardItems.isNotEmpty()) {
-                    TextButton(onClick = { showUnplaced = true }) {
-                        Text(stringResource(R.string.dashboard_unplaced))
-                    }
                 }
             }
         }

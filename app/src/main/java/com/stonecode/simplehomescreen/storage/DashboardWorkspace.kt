@@ -11,7 +11,15 @@ import com.stonecode.simplehomescreen.domain.PlacementFailure
 import com.stonecode.simplehomescreen.domain.PlacementResult
 
 private const val DASHBOARD_PAGE = 0
-internal const val DASHBOARD_ROWS = 6
+
+/**
+ * Saved positions may use up to this many rows. Each page shows as many rows as fit its screen
+ * and icon size (at least what its items use), so a shorter screen scrolls instead of moving apps.
+ */
+internal const val MAX_DASHBOARD_ROWS = 12
+
+/** Rows assumed to be visible before the dashboard has been measured. */
+internal const val DEFAULT_DASHBOARD_ROWS = 6
 internal const val MAX_DASHBOARD_PAGES = 20
 
 internal fun dashboardPageCount(items: List<DashboardItem>): Int =
@@ -22,9 +30,23 @@ internal sealed interface DashboardChange {
     data class Rejected(val reason: PlacementFailure) : DashboardChange
 }
 
-/** The boundary between saved workspace items and the pure placement engine. */
-internal class DashboardWorkspace(private val grid: GridSize) {
+/**
+ * The boundary between saved workspace items and the pure placement engine.
+ *
+ * [fillRows] is how many rows are on screen: new items go there first, and only use the rows
+ * below when the visible part of every page is full.
+ */
+internal class DashboardWorkspace(
+    private val grid: GridSize,
+    fillRows: Int = grid.rows,
+) {
     private val engine = DashboardPlacementEngine(grid)
+    private val fillRows = fillRows.coerceIn(1, grid.rows)
+    private val visibleEngine = DashboardPlacementEngine(GridSize(grid.columns, this.fillRows))
+
+    private fun findFirstAvailable(layout: DashboardLayout, span: PlacementSpan, maxPages: Int) =
+        visibleEngine.findFirstAvailable(layout, span, maxPages)
+            ?: engine.findFirstAvailable(layout, span, maxPages)
 
     fun pin(items: List<DashboardItem>, appId: AppId): DashboardChange {
         if (items.filterIsInstance<DashboardItem.AppShortcut>().any { it.appId == appId.toStoredAppId() }) {
@@ -118,7 +140,10 @@ internal class DashboardWorkspace(private val grid: GridSize) {
         val entersFromStart = page > item.position.page
         val lastColumn = grid.columns - item.span.columns
         val columns = if (entersFromStart) 0..lastColumn else lastColumn downTo 0
-        val rows = (0..(grid.rows - item.span.rows)).sortedBy { kotlin.math.abs(it - item.position.row) }
+        // Prefer the rows on screen, nearest to the row the app left from.
+        val rows = (0..(grid.rows - item.span.rows)).sortedWith(
+            compareBy<Int> { it + item.span.rows > fillRows }.thenBy { kotlin.math.abs(it - item.position.row) },
+        )
         for (row in rows) {
             for (column in columns) {
                 val result = engine.move(layout, item.id, PlacementPosition(page, column, row))
@@ -144,7 +169,7 @@ internal class DashboardWorkspace(private val grid: GridSize) {
             val item = items[index]
             if (item.unplaced) continue
             val span = fitSpan(item.span)
-            val position = engine.findFirstAvailable(layout, span, maxPages = (layout.items.maxOfOrNull { it.position.page } ?: DASHBOARD_PAGE) + 1)
+            val position = findFirstAvailable(layout, span, maxPages = (layout.items.maxOfOrNull { it.position.page } ?: DASHBOARD_PAGE) + 1)
             val result = position?.let { engine.place(layout, item.toPlacement(it, span)) }
             repaired[index] = if (result is PlacementResult.Success) {
                 layout = result.layout
@@ -166,7 +191,7 @@ internal class DashboardWorkspace(private val grid: GridSize) {
             return DashboardChange.Rejected(PlacementFailure.DUPLICATE_ID)
         }
         val layout = partition(items).layout
-        val position = engine.findFirstAvailable(layout, item.span, maxPages = (layout.items.maxOfOrNull { it.position.page } ?: DASHBOARD_PAGE) + 1)
+        val position = findFirstAvailable(layout, item.span, maxPages = (layout.items.maxOfOrNull { it.position.page } ?: DASHBOARD_PAGE) + 1)
             ?: return DashboardChange.Rejected(PlacementFailure.NO_SPACE)
         return when (val result = engine.place(layout, item.withPlacement(position))) {
             is PlacementResult.Success -> DashboardChange.Success(items + result.layout.items.last().toStored())

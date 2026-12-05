@@ -144,7 +144,7 @@ class PreferencesStore(context: Context) {
         private const val KEY_ICON_SIZE_PREFIX = "icon_size:"
 
         const val MIN_GRID_COLUMNS = 3
-        const val MAX_GRID_COLUMNS = 6
+        const val MAX_GRID_COLUMNS = 8
         const val DEFAULT_GRID_COLUMNS = 5
     }
 }
