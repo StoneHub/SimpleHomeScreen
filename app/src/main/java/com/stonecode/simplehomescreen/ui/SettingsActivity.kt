@@ -194,8 +194,8 @@ private fun GridColumnsSlider(preferencesStore: PreferencesStore) {
             onValueChangeFinished = {
                 preferencesStore.gridColumns = sliderValue.toInt()
             },
-            valueRange = 3f..6f,
-            steps = 2
+            valueRange = PreferencesStore.MIN_GRID_COLUMNS.toFloat()..PreferencesStore.MAX_GRID_COLUMNS.toFloat(),
+            steps = PreferencesStore.MAX_GRID_COLUMNS - PreferencesStore.MIN_GRID_COLUMNS - 1
         )
     }
 }

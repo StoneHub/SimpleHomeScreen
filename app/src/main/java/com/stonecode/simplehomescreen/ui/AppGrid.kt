@@ -43,6 +43,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.stonecode.simplehomescreen.R
 import com.stonecode.simplehomescreen.domain.AppId
 
@@ -107,8 +108,8 @@ internal fun AppCell(
         modifier = modifier.widthIn(max = 104.dp).fillMaxWidth().clip(RoundedCornerShape(18.dp)),
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = AppCellPadding),
+            verticalArrangement = Arrangement.spacedBy(AppCellPadding),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             val iconModifier = Modifier.size(LocalIconSize.current.iconDp)
@@ -223,3 +224,11 @@ private fun FittedLabel(text: String, style: TextStyle) {
 }
 
 private const val MIN_LABEL_SCALE = 0.76f
+
+private val AppCellPadding = 4.dp
+
+/** Space an app cell adds above, between and below its icon and label. */
+internal val AppCellVerticalChrome = AppCellPadding * 3
+
+/** Line height of the one-line app label (Material labelSmall). */
+internal val AppLabelLineHeight = 16.sp

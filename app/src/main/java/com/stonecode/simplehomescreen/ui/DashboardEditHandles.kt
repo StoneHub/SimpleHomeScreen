@@ -40,7 +40,6 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.stonecode.simplehomescreen.R
-import com.stonecode.simplehomescreen.storage.DASHBOARD_ROWS
 import com.stonecode.simplehomescreen.storage.DashboardEdit
 import com.stonecode.simplehomescreen.storage.DashboardItem
 import com.stonecode.simplehomescreen.storage.GridSpan
@@ -71,13 +70,14 @@ internal fun Density.widgetResizeLimits(
     info: AppWidgetProviderInfo,
     cell: DpSize,
     columns: Int,
+    rows: Int,
 ): WidgetResizeLimits {
     // AppWidgetManager resolves provider dimensions to px. Compare both sizes in dp.
     val widthRange = if (info.resizeMode and AppWidgetProviderInfo.RESIZE_HORIZONTAL != 0) {
         resizeRange(info.minResizeWidth, info.minWidth, info.maxResizeWidth, cell.width, columns)
     } else null
     val heightRange = if (info.resizeMode and AppWidgetProviderInfo.RESIZE_VERTICAL != 0) {
-        resizeRange(info.minResizeHeight, info.minHeight, info.maxResizeHeight, cell.height, DASHBOARD_ROWS)
+        resizeRange(info.minResizeHeight, info.minHeight, info.maxResizeHeight, cell.height, rows)
     } else null
     return WidgetResizeLimits(widthRange, heightRange)
 }
@@ -93,19 +93,19 @@ private fun Density.resizeRange(min: Int, initial: Int, max: Int, cell: Dp, cell
 }
 
 @Composable
-internal fun BoxScope.DashboardEditGrid(columns: Int, drop: () -> DashboardDrop?) {
+internal fun BoxScope.DashboardEditGrid(columns: Int, rows: Int, drop: () -> DashboardDrop?) {
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val gridColor = MaterialTheme.colorScheme.outlineVariant
     val validColor = MaterialTheme.colorScheme.primary
     val rejectedColor = MaterialTheme.colorScheme.error
     Canvas(Modifier.matchParentSize()) {
         val cellWidth = size.width / columns
-        val cellHeight = size.height / DASHBOARD_ROWS
+        val cellHeight = size.height / rows
         for (column in 0..columns) {
             val x = column * cellWidth
             drawLine(gridColor, Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
         }
-        for (row in 0..DASHBOARD_ROWS) {
+        for (row in 0..rows) {
             val y = row * cellHeight
             drawLine(gridColor, Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
         }
@@ -127,7 +127,7 @@ internal fun BoxScope.DashboardEditGrid(columns: Int, drop: () -> DashboardDrop?
         // If a proposed rectangle is completely off-grid, mark the original tile instead.
         val visible = span.columns > 0 && span.rows > 0 &&
             position.column < columns && position.column + span.columns > 0 &&
-            position.row < DASHBOARD_ROWS && position.row + span.rows > 0
+            position.row < rows && position.row + span.rows > 0
         val drawnPosition = if (visible) position else target.item.position
         val drawnSpan = if (visible) span else target.item.span
         val physicalColumn = if (rtl) columns - drawnPosition.column - drawnSpan.columns else drawnPosition.column

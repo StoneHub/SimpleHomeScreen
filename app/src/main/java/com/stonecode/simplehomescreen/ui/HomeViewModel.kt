@@ -31,7 +31,8 @@ import com.stonecode.simplehomescreen.storage.CUSTOM_CATEGORY_PREFIX
 import com.stonecode.simplehomescreen.storage.CategoryWidget
 import com.stonecode.simplehomescreen.storage.CustomCategory
 import com.stonecode.simplehomescreen.storage.DashboardItem
-import com.stonecode.simplehomescreen.storage.DASHBOARD_ROWS
+import com.stonecode.simplehomescreen.storage.DEFAULT_DASHBOARD_ROWS
+import com.stonecode.simplehomescreen.storage.MAX_DASHBOARD_ROWS
 import com.stonecode.simplehomescreen.storage.DashboardChange
 import com.stonecode.simplehomescreen.storage.IconSize
 import com.stonecode.simplehomescreen.storage.DashboardEdit
@@ -87,8 +88,8 @@ data class HomeState(
 
 private const val MAX_PAGE_NAME_LENGTH = 40
 
-/** Rows of most-used apps placed on a new dashboard, leaving the bottom two rows for a widget. */
-private const val SEED_ROWS = 4
+/** Rows left empty under the most-used apps on a new dashboard, so a widget fits. */
+private const val SEED_FREE_ROWS = 2
 
 class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -125,6 +126,9 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private var refreshJob: Job? = null
     /** What the rules need to place each app, from the last refresh. */
     private var categoryInputs: Map<StoredAppId, CategoryInput> = emptyMap()
+    /** Rows the first dashboard page shows on this screen, once it has been measured. */
+    private var dashboardFitRows: Int? = null
+    private var seedRanking: List<AppId>? = null
     private var refreshRequested = false
 
     init {
@@ -336,7 +340,17 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         _state.update { it.copy(onboardingCompleted = true) }
     }
 
-    private fun dashboard(columns: Int) = DashboardWorkspace(GridSize(columns, DASHBOARD_ROWS))
+    private fun dashboard(columns: Int) = DashboardWorkspace(
+        GridSize(columns, MAX_DASHBOARD_ROWS),
+        fillRows = dashboardFitRows ?: DEFAULT_DASHBOARD_ROWS,
+    )
+
+    /** The first dashboard page reports how many rows fit, so new apps land where they show. */
+    fun onDashboardFitRows(rows: Int) {
+        if (rows == dashboardFitRows) return
+        dashboardFitRows = rows
+        seedRanking?.let { seedDashboardIfNew(it, hasUsageAccess = true) }
+    }
 
     private fun restoreDashboard(columns: Int) {
         if (recoveryRequired == null) {
@@ -496,10 +510,18 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         if (!hasUsageAccess) return
+        // Wait until the page is measured, so the fill matches the rows on this screen.
+        val fitRows = dashboardFitRows
+        if (fitRows == null) {
+            seedRanking = ranked
+            return
+        }
+        seedRanking = null
         val columns = _state.value.columns
         val board = dashboard(columns)
         var items = workspace.dashboardItems
-        ranked.take(columns * SEED_ROWS).forEach { appId ->
+        val seedRows = (fitRows - SEED_FREE_ROWS).coerceAtLeast(1)
+        ranked.take(columns * seedRows).forEach { appId ->
             (board.pin(items, appId) as? DashboardChange.Success)?.let { items = it.items }
         }
         if (items.isNotEmpty() && saveDashboard(items)) {

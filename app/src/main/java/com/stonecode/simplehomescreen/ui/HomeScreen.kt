@@ -206,9 +206,10 @@ fun HomeScreen(
         val span = with(density) {
             // An activity recreated during widget setup can get the result before its first layout.
             val width = if (pagerSize.width > 0) pagerSize.width.toDp() else screenWidth
-            val cell = dashboardCellSize(width, pagerSize.height.toDp(), columns)
+            val iconSize = viewModel.state.value.pageIconSizes[dashboardPageKey(0)] ?: IconSize.MEDIUM
+            val metrics = dashboardMetrics(width, pagerSize.height.toDp(), columns, iconSize)
             // Provider XML uses dp; AppWidgetManager returns the resolved pixel dimensions.
-            widgetSpan(info.minWidth.toDp(), info.minHeight.toDp(), cell, columns)
+            widgetSpan(info.minWidth.toDp(), info.minHeight.toDp(), metrics.cell, columns, metrics.fitRows)
         }
         val status = viewModel.onWidgetPlaced(id, info.provider.flattenToString(), span)
         finishPending(keepWidget = status == DashboardEditStatus.SAVED)
@@ -446,6 +447,7 @@ fun HomeScreen(
                             onRename = { name -> reportEdit(viewModel.renameDashboardPage(page, name)) },
                             iconSize = pageIconSize,
                             onIconSize = { viewModel.setPageIconSize(pageKey, it) },
+                            onFitRows = if (page == 0) viewModel::onDashboardFitRows else ({}),
                             onAutoSort = { mode ->
                                 val usageBased = mode != AppSortMode.ALPHABETICAL && mode != AppSortMode.ICON_COLOR
                                 if (usageBased && state.showUsageAccessPrompt) {
@@ -504,8 +506,6 @@ fun HomeScreen(
                                 )
                             },
                     ) { Text(stringResource(R.string.drawer_all_apps)) }
-                } else {
-                    Spacer(Modifier.height(48.dp))
                 }
 
                 if (preferences.navigationLayout == NavigationLayout.CATEGORY_STRIP) {

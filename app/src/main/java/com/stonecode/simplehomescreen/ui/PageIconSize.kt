@@ -29,7 +29,7 @@ internal fun IconSize.columns(base: Int): Int = when (this) {
     IconSize.SMALL -> base + 1
     IconSize.MEDIUM -> base
     IconSize.LARGE -> base - 1
-}.coerceIn(3, 7)
+}.coerceIn(3, 9)
 
 private val IconSize.label: Int
     get() = when (this) {
