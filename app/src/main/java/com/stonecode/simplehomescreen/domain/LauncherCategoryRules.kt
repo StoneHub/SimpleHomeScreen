@@ -73,7 +73,7 @@ internal val launcherCategoryRules = CategoryRuleSet(
         )
     },
     packagePrefixRules = listOf(
-        "com.stonecode", "com.monroestone", "net.stonehub", "dev.cmfopen",
+        "com.stonecode", "com.monroe", "com.monroestone", "net.stonehub", "dev.cmfopen",
     ).map { PackagePrefixRule(it, DefaultCategories.PersonalApps.id) } +
         listOf(
             "com.microsoft.teams", "com.slack", "com.zoom", "com.cisco.webex", "com.discord",

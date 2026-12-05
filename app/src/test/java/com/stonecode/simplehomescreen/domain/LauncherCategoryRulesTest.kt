@@ -88,6 +88,7 @@ class LauncherCategoryRulesTest {
             "com.selectcomfort.SleepIQ" to DefaultCategories.Health,
             "com.monroestone.wikiradius" to DefaultCategories.PersonalApps,
             "net.stonehub.shadowspider" to DefaultCategories.PersonalApps,
+            "com.monroe.splatcapture" to DefaultCategories.PersonalApps,
         )
         for ((packageName, category) in examples) {
             assertEquals(packageName, category.id, engine.categorize(packageName).categoryId)

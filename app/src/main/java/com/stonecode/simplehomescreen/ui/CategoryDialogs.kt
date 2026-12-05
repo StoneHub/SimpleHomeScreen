@@ -61,7 +61,7 @@ internal fun MoveToCategoryDialog(
     var naming by remember { mutableStateOf(false) }
     if (naming) {
         CategoryNameDialog(
-            title = stringResource(R.string.category_new),
+            title = stringResource(R.string.category_new_title),
             initial = "",
             confirmLabel = stringResource(R.string.category_create),
             onDismiss = { naming = false },
