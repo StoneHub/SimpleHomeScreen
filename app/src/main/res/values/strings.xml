@@ -90,4 +90,7 @@
     <string name="dashboard_next_page">Next Dashboard page</string>
     <string name="dashboard_move_to_previous_page">Move to previous Dashboard page</string>
     <string name="dashboard_move_to_next_page">Move to next Dashboard page</string>
+    <string name="icon_size_small">Small icons</string>
+    <string name="icon_size_medium">Medium icons</string>
+    <string name="icon_size_large">Large icons</string>
 </resources>

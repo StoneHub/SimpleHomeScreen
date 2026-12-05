@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.stonecode.simplehomescreen.R
 import com.stonecode.simplehomescreen.storage.CategoryWidget
+import com.stonecode.simplehomescreen.storage.IconSize
 import com.stonecode.simplehomescreen.widgets.WidgetController
 import com.stonecode.simplehomescreen.widgets.WidgetTile
 import kotlin.math.roundToInt
@@ -60,6 +61,8 @@ internal fun CategoryPage(
     dashboardAction: (AppTile) -> DashboardMenuAction?,
     onAddWidget: () -> Unit,
     onRemoveWidget: (CategoryWidget) -> Unit,
+    iconSize: IconSize = IconSize.MEDIUM,
+    onIconSize: (IconSize) -> Unit = {},
 ) {
     val haptics = LocalHapticFeedback.current
     val packages = LocalContext.current.packageManager
@@ -71,7 +74,7 @@ internal fun CategoryPage(
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val widgetWidth = maxWidth - PagePadding * 2
         LazyVerticalGrid(
-            columns = GridCells.Fixed(columns),
+            columns = GridCells.Fixed(iconSize.columns(columns)),
             modifier = Modifier
                 .fillMaxSize()
                 .onPlaced { gridCoordinates = it }
@@ -144,6 +147,10 @@ internal fun CategoryPage(
                                 onRemoveWidget(widget)
                             },
                         )
+                    }
+                    IconSizeMenuItems(iconSize) {
+                        menuPosition = null
+                        onIconSize(it)
                     }
                 }
             }

@@ -29,6 +29,7 @@ import com.stonecode.simplehomescreen.storage.CategoryWidget
 import com.stonecode.simplehomescreen.storage.DashboardItem
 import com.stonecode.simplehomescreen.storage.DASHBOARD_ROWS
 import com.stonecode.simplehomescreen.storage.DashboardChange
+import com.stonecode.simplehomescreen.storage.IconSize
 import com.stonecode.simplehomescreen.storage.DashboardEdit
 import com.stonecode.simplehomescreen.storage.DashboardEditSession
 import com.stonecode.simplehomescreen.storage.DashboardWorkspace
@@ -66,6 +67,7 @@ data class HomeState(
     val unplacedDashboardItems: List<DashboardItem> = emptyList(),
     val categoryWidgets: Map<CategoryId, List<CategoryWidget>> = emptyMap(),
     val dashboardPageNames: Map<Int, String> = emptyMap(),
+    val pageIconSizes: Map<String, IconSize> = emptyMap(),
     val columns: Int = PreferencesStore.DEFAULT_GRID_COLUMNS,
     val showUsageAccessPrompt: Boolean = false,
     val drawerOpen: Boolean = false,
@@ -79,8 +81,8 @@ data class HomeState(
 
 private const val MAX_PAGE_NAME_LENGTH = 40
 
-/** Rows of most-used apps placed on a new dashboard, leaving the last row free for a widget. */
-private const val SEED_ROWS = 3
+/** Rows of most-used apps placed on a new dashboard, leaving the bottom two rows for a widget. */
+private const val SEED_ROWS = 4
 
 class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -105,7 +107,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             columns = preferencesStore.gridColumns,
             showUsageAccessPrompt = !usageStats.hasAccess(),
             workspaceError = recoveryRequired?.problem?.toString(),
-            onboardingCompleted = preferencesStore.onboardingCompleted
+            onboardingCompleted = preferencesStore.onboardingCompleted,
+            pageIconSizes = preferencesStore.pageIconSizes(),
         )
     )
     val state: StateFlow<HomeState> = _state
@@ -312,6 +315,11 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             restoreDashboard(columns)
         }
         _state.update { it.copy(categoryPages = buildCategoryPages(it.categorizedApps)) }
+    }
+
+    fun setPageIconSize(pageKey: String, size: IconSize) {
+        preferencesStore.setPageIconSize(pageKey, size)
+        _state.update { it.copy(pageIconSizes = preferencesStore.pageIconSizes()) }
     }
 
     fun completeOnboarding() {

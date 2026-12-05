@@ -11,7 +11,7 @@ import com.stonecode.simplehomescreen.domain.PlacementFailure
 import com.stonecode.simplehomescreen.domain.PlacementResult
 
 private const val DASHBOARD_PAGE = 0
-internal const val DASHBOARD_ROWS = 4
+internal const val DASHBOARD_ROWS = 6
 internal const val MAX_DASHBOARD_PAGES = 20
 
 internal fun dashboardPageCount(items: List<DashboardItem>): Int =

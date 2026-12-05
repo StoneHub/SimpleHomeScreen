@@ -1,0 +1,59 @@
+package com.stonecode.simplehomescreen.ui
+
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.stonecode.simplehomescreen.R
+import com.stonecode.simplehomescreen.storage.IconSize
+
+/** Icon size for the page being drawn; each page chooses its own. */
+internal val LocalIconSize = compositionLocalOf { IconSize.MEDIUM }
+
+internal val IconSize.iconDp: Dp
+    get() = when (this) {
+        IconSize.SMALL -> 44.dp
+        IconSize.MEDIUM -> 54.dp
+        IconSize.LARGE -> 64.dp
+    }
+
+/** Category pages fit more columns with small icons and fewer with large ones. */
+internal fun IconSize.columns(base: Int): Int = when (this) {
+    IconSize.SMALL -> base + 1
+    IconSize.MEDIUM -> base
+    IconSize.LARGE -> base - 1
+}.coerceIn(3, 7)
+
+private val IconSize.label: Int
+    get() = when (this) {
+        IconSize.SMALL -> R.string.icon_size_small
+        IconSize.MEDIUM -> R.string.icon_size_medium
+        IconSize.LARGE -> R.string.icon_size_large
+    }
+
+/** Long-press menu entries that set this page's icon size. */
+@Composable
+internal fun IconSizeMenuItems(current: IconSize, onSelect: (IconSize) -> Unit) {
+    HorizontalDivider()
+    IconSize.entries.forEach { size ->
+        DropdownMenuItem(
+            text = { Text(stringResource(size.label)) },
+            trailingIcon = if (size == current) {
+                { Icon(Icons.Default.Check, contentDescription = null) }
+            } else {
+                null
+            },
+            onClick = { onSelect(size) },
+        )
+    }
+}
+
+internal fun dashboardPageKey(page: Int) = "dashboard:$page"
+internal fun categoryPageKey(category: String) = "category:$category"

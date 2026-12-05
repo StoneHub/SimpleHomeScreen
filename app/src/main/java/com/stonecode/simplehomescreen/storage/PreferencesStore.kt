@@ -13,10 +13,17 @@ enum class NavigationLayout(val storageKey: String) {
     CATEGORY_STRIP("category_strip"),
 }
 
+/** Per-page icon size. Small fits more apps on a category page; large fits fewer. */
+enum class IconSize(val storageKey: String) {
+    SMALL("small"),
+    MEDIUM("medium"),
+    LARGE("large"),
+}
+
 data class LauncherPreferences(
     val gridColumns: Int = PreferencesStore.DEFAULT_GRID_COLUMNS,
     val hiddenCategoryIds: Set<String> = emptySet(),
-    val navigationLayout: NavigationLayout = NavigationLayout.MINIMAL,
+    val navigationLayout: NavigationLayout = NavigationLayout.CATEGORY_STRIP,
     val usagePromptDismissed: Boolean = false,
     val onboardingCompleted: Boolean = false,
 ) {
@@ -72,6 +79,22 @@ class PreferencesStore(context: Context) {
             _preferences.value = _preferences.value.copy(usagePromptDismissed = value)
         }
 
+    /** Icon sizes keyed by page (see `dashboardPageKey` / `categoryPageKey`); unset pages are medium. */
+    fun pageIconSizes(): Map<String, IconSize> = prefs.all.mapNotNull { (key, value) ->
+        if (!key.startsWith(KEY_ICON_SIZE_PREFIX)) return@mapNotNull null
+        val size = IconSize.entries.firstOrNull { it.storageKey == value } ?: return@mapNotNull null
+        key.removePrefix(KEY_ICON_SIZE_PREFIX) to size
+    }.toMap()
+
+    fun setPageIconSize(pageKey: String, size: IconSize) {
+        val key = KEY_ICON_SIZE_PREFIX + pageKey
+        if (size == IconSize.MEDIUM) {
+            prefs.edit().remove(key).apply()
+        } else {
+            prefs.edit().putString(key, size.storageKey).apply()
+        }
+    }
+
     /** Set once the dashboard has been filled with most-used apps, so a cleared dashboard stays empty. */
     var dashboardSeeded: Boolean
         get() = prefs.getBoolean(KEY_DASHBOARD_SEEDED, false)
@@ -118,6 +141,7 @@ class PreferencesStore(context: Context) {
         private const val KEY_USAGE_PROMPT_DISMISSED = "usage_prompt_dismissed"
         private const val KEY_ONBOARDING_COMPLETED = "onboarding_completed"
         private const val KEY_DASHBOARD_SEEDED = "dashboard_seeded"
+        private const val KEY_ICON_SIZE_PREFIX = "icon_size:"
 
         const val MIN_GRID_COLUMNS = 3
         const val MAX_GRID_COLUMNS = 6
@@ -137,4 +161,4 @@ internal fun migrateHiddenCategoryIds(saved: Set<String>): Set<String> =
     saved.mapTo(mutableSetOf()) { legacyCategoryIds[it]?.value ?: it }
 
 internal fun parseNavigationLayout(raw: String?): NavigationLayout =
-    NavigationLayout.entries.firstOrNull { it.storageKey == raw } ?: NavigationLayout.MINIMAL
+    NavigationLayout.entries.firstOrNull { it.storageKey == raw } ?: NavigationLayout.CATEGORY_STRIP
