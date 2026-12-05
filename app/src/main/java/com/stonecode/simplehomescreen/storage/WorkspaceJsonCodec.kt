@@ -53,12 +53,16 @@ internal class WorkspaceJsonCodec {
         val pageNames = workspace.dashboardPageNames.entries.sortedBy { it.key }.joinToString(",") { (page, name) ->
             objectJson("page" to page.toString(), "name" to string(name))
         }
+        val customCategories = workspace.customCategories.joinToString(",") { category ->
+            objectJson("id" to string(category.id), "name" to string(category.name))
+        }
         return objectJson(
             "schemaVersion" to workspace.schemaVersion.toString(),
             "dashboardItems" to "[$items]",
             "categoryOverrides" to "[$overrides]",
             "categoryWidgets" to "[$categoryWidgets]",
-            "dashboardPageNames" to "[$pageNames]"
+            "dashboardPageNames" to "[$pageNames]",
+            "customCategories" to "[$customCategories]"
         )
     }
 
@@ -102,12 +106,24 @@ internal class WorkspaceJsonCodec {
                 require(page >= 0) { "Negative dashboard page" }
                 page to entry.requireString("name")
             }
+            val customCategories = root.array("customCategories")?.values.orEmpty().map { value ->
+                val entry = value.requireObject("custom category")
+                val id = entry.requireString("id")
+                require(id.startsWith(CUSTOM_CATEGORY_PREFIX) && id.length > CUSTOM_CATEGORY_PREFIX.length) {
+                    "Custom category id must start with $CUSTOM_CATEGORY_PREFIX"
+                }
+                CustomCategory(id, entry.requireString("name"))
+            }
+            require(customCategories.map { it.id }.distinct().size == customCategories.size) {
+                "Duplicate custom category id"
+            }
             DecodeResult.Current(
                 Workspace(
                     dashboardItems = items,
                     categoryOverrides = overrides,
                     categoryWidgets = categoryWidgets,
                     dashboardPageNames = pageNames,
+                    customCategories = customCategories,
                 )
             )
         } catch (error: IllegalArgumentException) {

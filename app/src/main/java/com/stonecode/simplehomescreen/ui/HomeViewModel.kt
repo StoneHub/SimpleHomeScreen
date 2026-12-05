@@ -18,6 +18,8 @@ import com.stonecode.simplehomescreen.domain.AppSortOrder
 import com.stonecode.simplehomescreen.domain.IconColor
 import com.stonecode.simplehomescreen.domain.SortableApp
 import com.stonecode.simplehomescreen.core.dominantColor
+import com.stonecode.simplehomescreen.domain.AppCategory
+import com.stonecode.simplehomescreen.domain.AppMetadataCategory
 import com.stonecode.simplehomescreen.domain.CategoryId
 import com.stonecode.simplehomescreen.domain.CategoryRuleEngine
 import com.stonecode.simplehomescreen.domain.DefaultCategories
@@ -25,7 +27,9 @@ import com.stonecode.simplehomescreen.domain.GridSize
 import com.stonecode.simplehomescreen.domain.PlacementFailure
 import com.stonecode.simplehomescreen.domain.UsageRanking
 import com.stonecode.simplehomescreen.domain.launcherCategoryRules
+import com.stonecode.simplehomescreen.storage.CUSTOM_CATEGORY_PREFIX
 import com.stonecode.simplehomescreen.storage.CategoryWidget
+import com.stonecode.simplehomescreen.storage.CustomCategory
 import com.stonecode.simplehomescreen.storage.DashboardItem
 import com.stonecode.simplehomescreen.storage.DEFAULT_DASHBOARD_ROWS
 import com.stonecode.simplehomescreen.storage.MAX_DASHBOARD_ROWS
@@ -68,6 +72,8 @@ data class HomeState(
     val unplacedDashboardItems: List<DashboardItem> = emptyList(),
     val categoryWidgets: Map<CategoryId, List<CategoryWidget>> = emptyMap(),
     val dashboardPageNames: Map<Int, String> = emptyMap(),
+    /** Every category in page order, including the user's own. */
+    val categories: List<AppCategory> = DefaultCategories.all,
     val pageIconSizes: Map<String, IconSize> = emptyMap(),
     val columns: Int = PreferencesStore.DEFAULT_GRID_COLUMNS,
     val showUsageAccessPrompt: Boolean = false,
@@ -118,6 +124,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private var usageByApp: Map<StoredAppId, AppUsage> = emptyMap()
     private val iconColors = mutableMapOf<String, IconColor?>()
     private var refreshJob: Job? = null
+    /** What the rules need to place each app, from the last refresh. */
+    private var categoryInputs: Map<StoredAppId, CategoryInput> = emptyMap()
     /** Rows the first dashboard page shows on this screen, once it has been measured. */
     private var dashboardFitRows: Int? = null
     private var seedRanking: List<AppId>? = null
@@ -230,6 +238,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                         workspaceError = null,
                         categoryWidgets = groupCategoryWidgets(),
                         dashboardPageNames = workspace.dashboardPageNames,
+                        categories = workspace.categories(),
                     )
                 }
                 true
@@ -395,6 +404,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                 unplacedDashboardItems = unplaced,
                 categoryWidgets = groupCategoryWidgets(),
                 dashboardPageNames = workspace.dashboardPageNames,
+                categories = workspace.categories(),
             )
         }
     }
@@ -457,13 +467,13 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             UsageRanking.rank(apps, nowMillis, enabled = hasUsageAccess)
                 .map { tiles.getValue(it.app.appId) }
 
+        categoryInputs = launchables.associate { app ->
+            app.id.toStoredAppId() to CategoryInput(
+                app.id, app.component.packageName, app.label, app.metadataCategory, app.isSystemApp,
+            )
+        }
         val categorized = launchables.groupBy { app ->
-            categoryRules.categorize(
-                packageName = app.component.packageName,
-                metadataCategory = app.metadataCategory,
-                isSystemApp = app.isSystemApp,
-                override = workspace.categoryOverrideFor(app.id),
-            ).categoryId
+            categoryFor(categoryInputs.getValue(app.id.toStoredAppId()))
         }.mapValues { (_, categoryApps) -> ranked(categoryApps.map { usageByApp.getValue(it.id) }) }
 
         seedDashboardIfNew(
@@ -520,11 +530,98 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun categoryFor(input: CategoryInput, useOverride: Boolean = true): CategoryId =
+        categoryRules.categorize(
+            packageName = input.packageName,
+            metadataCategory = input.metadataCategory,
+            isSystemApp = input.isSystemApp,
+            override = if (useOverride) workspace.categoryOverrideFor(input.appId) else null,
+            label = input.label,
+        ).categoryId
+
+    /** The category an app is in now, the one the rules would pick, and whether the user chose it. */
+    internal fun categoryChoice(appId: AppId): CategoryChoice? {
+        val input = categoryInputs[appId.toStoredAppId()] ?: return null
+        return CategoryChoice(
+            current = categoryFor(input),
+            automatic = categoryFor(input, useOverride = false),
+            chosen = workspace.categoryOverrideFor(appId) != null,
+        )
+    }
+
+    /** Puts an app in [category], or back where the rules put it when null. */
+    internal fun moveAppToCategory(appId: AppId, category: CategoryId?): DashboardEditStatus {
+        val key = appId.toStoredAppId()
+        val overrides = if (category == null) {
+            workspace.categoryOverrides - key
+        } else {
+            workspace.categoryOverrides + (key to category.value)
+        }
+        if (!saveWorkspace(workspace.copy(categoryOverrides = overrides))) return DashboardEditStatus.FAILED
+        recategorize()
+        return DashboardEditStatus.SAVED
+    }
+
+    /** Adds a category of the user's own and returns it, or null if it could not be saved. */
+    internal fun createCategory(name: String): CategoryId? {
+        val trimmed = name.trim().take(MAX_PAGE_NAME_LENGTH)
+        if (trimmed.isEmpty()) return null
+        val existing = workspace.categories().firstOrNull { it.displayName.equals(trimmed, ignoreCase = true) }
+        if (existing != null) return existing.id
+        val id = generateSequence(1) { it + 1 }
+            .map { "$CUSTOM_CATEGORY_PREFIX${trimmed.toCategorySlug()}" + if (it == 1) "" else "-$it" }
+            .first { candidate -> workspace.customCategories.none { it.id == candidate } }
+        val saved = saveWorkspace(workspace.copy(customCategories = workspace.customCategories + CustomCategory(id, trimmed)))
+        return if (saved) CategoryId(id) else null
+    }
+
+    internal fun renameCategory(category: CategoryId, name: String): DashboardEditStatus {
+        val trimmed = name.trim().take(MAX_PAGE_NAME_LENGTH)
+        if (trimmed.isEmpty() || workspace.customCategories.none { it.id == category.value }) {
+            return DashboardEditStatus.FAILED
+        }
+        val renamed = workspace.customCategories.map { if (it.id == category.value) it.copy(name = trimmed) else it }
+        if (!saveWorkspace(workspace.copy(customCategories = renamed))) return DashboardEditStatus.FAILED
+        recategorize()
+        return DashboardEditStatus.SAVED
+    }
+
+    /**
+     * Deletes a category of the user's own. Its apps go back to where the rules put them. Returns
+     * the widget ids that were on its page, for the caller to release, or null if nothing changed.
+     */
+    internal fun deleteCategory(category: CategoryId): List<Int>? {
+        if (workspace.customCategories.none { it.id == category.value }) return null
+        val widgets = workspace.categoryWidgets.filter { it.categoryId == category.value }
+        val candidate = workspace.copy(
+            customCategories = workspace.customCategories.filterNot { it.id == category.value },
+            categoryOverrides = workspace.categoryOverrides.filterValues { it != category.value },
+            categoryWidgets = workspace.categoryWidgets - widgets.toSet(),
+        )
+        if (!saveWorkspace(candidate)) return null
+        recategorize()
+        return widgets.map { it.appWidgetId }
+    }
+
+    /** Re-sorts the loaded apps into categories after a category or override change. */
+    private fun recategorize() {
+        _state.update { current ->
+            val categorized = current.apps.groupBy { tile ->
+                tile.appId?.let { categoryInputs[it.toStoredAppId()] }?.let(::categoryFor)
+                    ?: DefaultCategories.Other.id
+            }
+            // Keep each category's existing ranking order.
+            val order = current.categorizedApps.values.flatten().withIndex().associate { it.value.key to it.index }
+            val sorted = categorized.mapValues { (_, apps) -> apps.sortedBy { order[it.key] ?: Int.MAX_VALUE } }
+            current.copy(categorizedApps = sorted, categoryPages = buildCategoryPages(sorted))
+        }
+    }
+
     private fun buildCategoryPages(
         categorizedApps: Map<CategoryId, List<AppTile>>
     ): List<PageInfo> {
         val pages = mutableListOf<PageInfo>()
-        for (category in DefaultCategories.all) {
+        for (category in workspace.categories()) {
             if (!categorizedApps[category.id].isNullOrEmpty() &&
                 preferencesStore.isCategoryVisible(category.id)
             ) {
@@ -534,3 +631,23 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         return pages
     }
 }
+
+/** What the category rules read about one app. */
+internal data class CategoryInput(
+    val appId: AppId,
+    val packageName: String,
+    val label: String,
+    val metadataCategory: AppMetadataCategory,
+    val isSystemApp: Boolean,
+)
+
+internal data class CategoryChoice(
+    val current: CategoryId,
+    val automatic: CategoryId,
+    /** True when the user picked [current] rather than the rules. */
+    val chosen: Boolean,
+)
+
+/** "Farm Tools" -> "farm-tools", for a readable custom category id. */
+private fun String.toCategorySlug(): String =
+    lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-').ifEmpty { "category" }.take(32)

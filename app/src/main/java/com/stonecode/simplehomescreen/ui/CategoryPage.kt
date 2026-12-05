@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.stonecode.simplehomescreen.R
+import com.stonecode.simplehomescreen.domain.AppCategory
 import com.stonecode.simplehomescreen.storage.CategoryWidget
 import com.stonecode.simplehomescreen.storage.IconSize
 import com.stonecode.simplehomescreen.widgets.WidgetController
@@ -63,6 +64,10 @@ internal fun CategoryPage(
     onRemoveWidget: (CategoryWidget) -> Unit,
     iconSize: IconSize = IconSize.MEDIUM,
     onIconSize: (IconSize) -> Unit = {},
+    /** Set when this page is a category the user created, which they can rename or delete. */
+    customCategory: AppCategory? = null,
+    onRenameCategory: (AppCategory) -> Unit = {},
+    onDeleteCategory: (AppCategory) -> Unit = {},
 ) {
     val haptics = LocalHapticFeedback.current
     val packages = LocalContext.current.packageManager
@@ -145,6 +150,22 @@ internal fun CategoryPage(
                             onClick = {
                                 menuPosition = null
                                 onRemoveWidget(widget)
+                            },
+                        )
+                    }
+                    if (customCategory != null) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.category_rename)) },
+                            onClick = {
+                                menuPosition = null
+                                onRenameCategory(customCategory)
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.category_delete)) },
+                            onClick = {
+                                menuPosition = null
+                                onDeleteCategory(customCategory)
                             },
                         )
                     }

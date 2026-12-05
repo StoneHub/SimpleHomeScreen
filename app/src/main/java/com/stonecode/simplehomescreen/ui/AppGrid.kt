@@ -102,6 +102,7 @@ internal fun AppCell(
     AppMenuAnchor(
         packageName = app?.packageName.orEmpty(),
         dashboardAction = dashboardAction,
+        appId = app?.appId,
         onClick = app?.launch,
         enabled = interactive,
         modifier = modifier.widthIn(max = 104.dp).fillMaxWidth().clip(RoundedCornerShape(18.dp)),
@@ -130,9 +131,11 @@ internal fun AppMenuAnchor(
     onClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    appId: AppId? = null,
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
+    val moveToCategory = LocalMoveToCategory.current
     var showMenu by remember { mutableStateOf(false) }
     val canShowMenu = packageName.isNotEmpty() || dashboardAction != null
 
@@ -151,6 +154,15 @@ internal fun AppMenuAnchor(
                     onClick = {
                         showMenu = false
                         dashboardAction.invoke()
+                    },
+                )
+            }
+            if (appId != null && moveToCategory != null) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.move_to_category)) },
+                    onClick = {
+                        showMenu = false
+                        moveToCategory(appId)
                     },
                 )
             }
