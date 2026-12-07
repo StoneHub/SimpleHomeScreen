@@ -25,7 +25,9 @@ import com.stonecode.simplehomescreen.domain.CategoryRuleEngine
 import com.stonecode.simplehomescreen.domain.DefaultCategories
 import com.stonecode.simplehomescreen.domain.GridSize
 import com.stonecode.simplehomescreen.domain.PlacementFailure
+import com.stonecode.simplehomescreen.domain.SUGGESTION_INACTIVITY_MS
 import com.stonecode.simplehomescreen.domain.UsageRanking
+import com.stonecode.simplehomescreen.domain.dashboardSuggestions
 import com.stonecode.simplehomescreen.domain.launcherCategoryRules
 import com.stonecode.simplehomescreen.storage.CUSTOM_CATEGORY_PREFIX
 import com.stonecode.simplehomescreen.storage.CategoryWidget
@@ -47,6 +49,7 @@ import com.stonecode.simplehomescreen.storage.WorkspaceSaveResult
 import com.stonecode.simplehomescreen.storage.WorkspaceStore
 import com.stonecode.simplehomescreen.storage.toStoredAppId
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -70,6 +73,7 @@ data class HomeState(
     val dashboardItems: List<DashboardItem> = emptyList(),
     val dashboardDraft: List<DashboardItem>? = null,
     val unplacedDashboardItems: List<DashboardItem> = emptyList(),
+    val suggestedApps: List<AppTile> = emptyList(),
     val categoryWidgets: Map<CategoryId, List<CategoryWidget>> = emptyMap(),
     val dashboardPageNames: Map<Int, String> = emptyMap(),
     /** Every category in page order, including the user's own. */
@@ -87,9 +91,6 @@ data class HomeState(
 )
 
 private const val MAX_PAGE_NAME_LENGTH = 40
-
-/** Rows left empty under the most-used apps on a new dashboard, so a widget fits. */
-private const val SEED_FREE_ROWS = 2
 
 class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -124,11 +125,12 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private var usageByApp: Map<StoredAppId, AppUsage> = emptyMap()
     private val iconColors = mutableMapOf<String, IconColor?>()
     private var refreshJob: Job? = null
+    private var suggestionExpiryJob: Job? = null
+    private var suggestionUsage: List<AppUsage> = emptyList()
     /** What the rules need to place each app, from the last refresh. */
     private var categoryInputs: Map<StoredAppId, CategoryInput> = emptyMap()
     /** Rows the first dashboard page shows on this screen, once it has been measured. */
     private var dashboardFitRows: Int? = null
-    private var seedRanking: List<AppId>? = null
     private var refreshRequested = false
 
     init {
@@ -151,7 +153,12 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun onUsageAccessChanged() {
-        _state.update { it.copy(showUsageAccessPrompt = !usageStats.hasAccess()) }
+        val hasAccess = usageStats.hasAccess()
+        _state.update { it.copy(showUsageAccessPrompt = !hasAccess) }
+        if (!hasAccess) {
+            suggestionUsage = emptyList()
+            updateSuggestions()
+        }
         enqueueRefresh()
     }
 
@@ -347,9 +354,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     /** The first dashboard page reports how many rows fit, so new apps land where they show. */
     fun onDashboardFitRows(rows: Int) {
-        if (rows == dashboardFitRows) return
         dashboardFitRows = rows
-        seedRanking?.let { seedDashboardIfNew(it, hasUsageAccess = true) }
     }
 
     private fun restoreDashboard(columns: Int) {
@@ -407,6 +412,28 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                 categories = workspace.categories(),
             )
         }
+        updateSuggestions()
+    }
+
+    private fun updateSuggestions() {
+        suggestionExpiryJob?.cancel()
+        suggestionExpiryJob = null
+        val nowMillis = System.currentTimeMillis()
+        val current = _state.value
+        val pinned = workspace.dashboardItems.filterIsInstance<DashboardItem.AppShortcut>()
+            .map { AppId(it.appId.componentName, it.appId.userSerial) }
+        val displayed = dashboardSuggestions(suggestionUsage, pinned, nowMillis, current.columns)
+        _state.update {
+            it.copy(suggestedApps = displayed.mapNotNull { app -> current.appsById[app.appId.toStoredAppId()] })
+        }
+        val nextExpiry = displayed.minOfOrNull { checkNotNull(it.lastUsedAtMillis) + SUGGESTION_INACTIVITY_MS }
+        if (nextExpiry != null) {
+            suggestionExpiryJob = viewModelScope.launch {
+                delay(nextExpiry - nowMillis)
+                suggestionExpiryJob = null
+                updateSuggestions()
+            }
+        }
     }
 
     private fun enqueueRefresh() {
@@ -436,9 +463,9 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             return
         }.filterNot { it.component.packageName == ownPackage }
 
-        val hasUsageAccess = usageStats.hasAccess()
         val nowMillis = System.currentTimeMillis()
-        val usageByPackage = if (hasUsageAccess) usageStats.readCurrentUser(nowMillis) else emptyMap()
+        val usageByPackage = if (usageStats.hasAccess()) usageStats.readCurrentUser(nowMillis) else emptyMap()
+        val hasUsageAccess = usageStats.hasAccess()
         val currentUser = Process.myUserHandle()
         val tiles = launchables.associate { app ->
             app.id to AppTile(
@@ -458,7 +485,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         val usageByApp = launchables.associate { app ->
             // Usage events only cover this process's user, so other profiles rank by label.
             val usage = usageByPackage[app.component.packageName]
-                ?.takeIf { app.userHandle == currentUser }
+                ?.takeIf { hasUsageAccess && app.userHandle == currentUser }
             app.id to AppUsage(app.id, app.label, usage?.lastUsedAtMillis, usage?.launchCount ?: 0)
         }
         this.usageByApp = usageByApp.mapKeys { it.key.toStoredAppId() }
@@ -476,14 +503,11 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             categoryFor(categoryInputs.getValue(app.id.toStoredAppId()))
         }.mapValues { (_, categoryApps) -> ranked(categoryApps.map { usageByApp.getValue(it.id) }) }
 
-        seedDashboardIfNew(
-            ranked = UsageRanking.rank(
-                usageByApp.values.filter { it.launchCount > 0 || it.lastUsedAtMillis != null },
-                nowMillis,
-                enabled = true,
-            ).map { it.app.appId },
-            hasUsageAccess = hasUsageAccess,
-        )
+        suggestionUsage = launchables.mapNotNull { app ->
+            if (!hasUsageAccess || app.userHandle != currentUser) return@mapNotNull null
+            val usage = usageByPackage[app.component.packageName] ?: return@mapNotNull null
+            usageByApp.getValue(app.id).copy(launchCount = usage.foregroundVisits)
+        }
 
         val apps = tiles.values.toList()
         _state.update { current ->
@@ -497,37 +521,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                 loadError = null
             )
         }
-    }
-
-    /**
-     * Fills a brand-new dashboard with the most-used apps, once. Waits for usage access so the
-     * first fill reflects real use, and never refills a dashboard the user has cleared.
-     */
-    private fun seedDashboardIfNew(ranked: List<AppId>, hasUsageAccess: Boolean) {
-        if (preferencesStore.dashboardSeeded || recoveryRequired != null || dashboardEdit != null) return
-        if (workspace.dashboardItems.isNotEmpty()) {
-            preferencesStore.dashboardSeeded = true
-            return
-        }
-        if (!hasUsageAccess) return
-        // Wait until the page is measured, so the fill matches the rows on this screen.
-        val fitRows = dashboardFitRows
-        if (fitRows == null) {
-            seedRanking = ranked
-            return
-        }
-        seedRanking = null
-        val columns = _state.value.columns
-        val board = dashboard(columns)
-        var items = workspace.dashboardItems
-        val seedRows = (fitRows - SEED_FREE_ROWS).coerceAtLeast(1)
-        ranked.take(columns * seedRows).forEach { appId ->
-            (board.pin(items, appId) as? DashboardChange.Success)?.let { items = it.items }
-        }
-        if (items.isNotEmpty() && saveDashboard(items)) {
-            preferencesStore.dashboardSeeded = true
-            showDashboard(columns)
-        }
+        updateSuggestions()
     }
 
     private fun categoryFor(input: CategoryInput, useOverride: Boolean = true): CategoryId =

@@ -27,6 +27,7 @@
     <string name="dashboard_grow_height">Increase height</string>
     <string name="dashboard_shrink_height">Decrease height</string>
     <string name="dashboard_add_app">Add to dashboard</string>
+    <string name="dashboard_suggested_apps">Suggested apps</string>
     <string name="dashboard_remove_app">Remove from dashboard</string>
     <string name="dashboard_full">No room on dashboard</string>
     <string name="dashboard_unplaced">Unplaced items</string>

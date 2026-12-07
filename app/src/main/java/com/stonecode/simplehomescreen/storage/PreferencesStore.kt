@@ -95,13 +95,6 @@ class PreferencesStore(context: Context) {
         }
     }
 
-    /** Set once the dashboard has been filled with most-used apps, so a cleared dashboard stays empty. */
-    var dashboardSeeded: Boolean
-        get() = prefs.getBoolean(KEY_DASHBOARD_SEEDED, false)
-        set(value) {
-            prefs.edit().putBoolean(KEY_DASHBOARD_SEEDED, value).apply()
-        }
-
     var onboardingCompleted: Boolean
         get() = _preferences.value.onboardingCompleted
         set(value) {
@@ -140,7 +133,6 @@ class PreferencesStore(context: Context) {
         private const val KEY_NAVIGATION_LAYOUT = "navigation_layout"
         private const val KEY_USAGE_PROMPT_DISMISSED = "usage_prompt_dismissed"
         private const val KEY_ONBOARDING_COMPLETED = "onboarding_completed"
-        private const val KEY_DASHBOARD_SEEDED = "dashboard_seeded"
         private const val KEY_ICON_SIZE_PREFIX = "icon_size:"
 
         const val MIN_GRID_COLUMNS = 3

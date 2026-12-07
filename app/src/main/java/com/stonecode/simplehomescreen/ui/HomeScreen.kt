@@ -415,6 +415,7 @@ fun HomeScreen(
                             pageCount = dashboardPages,
                             onPageSelected = { pagerState.requestScrollToPage(it) },
                             controller = widgetController,
+                            suggestionAction = ::dashboardAction,
                             onRemove = ::removeDashboardItem,
                             onAddWidget = { startWidgetPicker() },
                             onEdit = viewModel::startDashboardEdit,
