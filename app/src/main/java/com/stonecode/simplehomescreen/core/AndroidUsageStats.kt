@@ -7,10 +7,10 @@ import android.content.Context
 import android.content.Intent
 import android.os.Process
 import android.provider.Settings
+import com.stonecode.simplehomescreen.domain.PackageUsage
+import com.stonecode.simplehomescreen.domain.UsageHistory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-
-data class PackageUsage(val lastUsedAtMillis: Long, val launchCount: Int)
 
 class AndroidUsageStats(private val context: Context) {
 
@@ -36,7 +36,7 @@ class AndroidUsageStats(private val context: Context) {
     }
 
     /** Android only exposes these events for this process's user. */
-    suspend fun readCurrentUser(nowMillis: Long): Map<String, PackageUsage> =
+    internal suspend fun readCurrentUser(nowMillis: Long): Map<String, PackageUsage> =
         withContext(Dispatchers.IO) {
             val start = (nowMillis - LOOKBACK_MS).coerceAtLeast(0)
             val events = try {
@@ -46,18 +46,17 @@ class AndroidUsageStats(private val context: Context) {
                 null
             } ?: return@withContext emptyMap()
 
-            val entries = mutableMapOf<String, PackageUsage>()
+            val history = UsageHistory()
             val event = UsageEvents.Event()
             while (events.getNextEvent(event)) {
-                if (event.eventType != UsageEvents.Event.ACTIVITY_RESUMED) continue
-                val packageName = event.packageName ?: continue
-                val previous = entries[packageName]
-                entries[packageName] = PackageUsage(
-                    lastUsedAtMillis = maxOf(event.timeStamp, previous?.lastUsedAtMillis ?: 0),
-                    launchCount = (previous?.launchCount ?: 0) + 1,
-                )
+                when (event.eventType) {
+                    UsageEvents.Event.ACTIVITY_RESUMED ->
+                        event.packageName?.let { history.recordResume(it, event.timeStamp) }
+                    UsageEvents.Event.SCREEN_NON_INTERACTIVE, UsageEvents.Event.KEYGUARD_SHOWN ->
+                        history.endForegroundVisit()
+                }
             }
-            entries
+            history.snapshot()
         }
 
     private companion object {

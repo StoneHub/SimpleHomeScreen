@@ -54,6 +54,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.LayoutDirection
@@ -160,6 +162,7 @@ internal fun DashboardPage(
     pageName: String,
     onRename: (String) -> Unit,
     onAutoSort: (AppSortMode) -> Unit,
+    suggestionAction: (AppTile) -> DashboardMenuAction?,
     iconSize: IconSize = IconSize.MEDIUM,
     onIconSize: (IconSize) -> Unit = {},
     onFitRows: (Int) -> Unit = {},
@@ -169,6 +172,7 @@ internal fun DashboardPage(
     val editing = state.dashboardDraft != null
     val allItems = state.dashboardDraft ?: state.dashboardItems
     val items = remember(allItems, page) { allItems.filter { it.position.page == page } }
+    val suggestions = if (page == 0 && !editing) state.suggestedApps else emptyList()
     val density = LocalDensity.current
     val packages = LocalContext.current.packageManager
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -183,7 +187,7 @@ internal fun DashboardPage(
             maxWidth, if (editing) maxHeight - EditBarHeight else maxHeight, state.columns, iconSize,
         )
         val cell = metrics.cell
-        val rows = drawnRows(metrics.fitRows, items)
+        val rows = drawnRows(if (suggestions.isEmpty()) metrics.fitRows else 0, items)
         val reportFitRows by rememberUpdatedState(onFitRows)
         LaunchedEffect(metrics.fitRows) { reportFitRows(metrics.fitRows) }
         // Long-press anywhere on the page that isn't an app or widget opens the menu,
@@ -284,6 +288,26 @@ internal fun DashboardPage(
                         }
                     }
                     if (editing) DashboardEditGrid(state.columns, rows) { drop }
+                }
+                if (suggestions.isNotEmpty()) {
+                    Text(
+                        text = stringResource(R.string.dashboard_suggested_apps),
+                        style = MaterialTheme.typography.titleSmall.copy(shadow = LocalWallpaperShadow.current),
+                        modifier = Modifier.padding(start = DashboardAppPadding, top = 8.dp)
+                            .semantics { heading() },
+                    )
+                    Row {
+                        for (app in suggestions) {
+                            key(app.key) {
+                                Box(
+                                    Modifier.size(cell.width, cell.height).padding(DashboardAppPadding),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    AppCell(app, dashboardAction = suggestionAction(app))
+                                }
+                            }
+                        }
+                    }
                 }
                 if (!editing && state.unplacedDashboardItems.isNotEmpty()) {
                     TextButton(onClick = { showUnplaced = true }) {
