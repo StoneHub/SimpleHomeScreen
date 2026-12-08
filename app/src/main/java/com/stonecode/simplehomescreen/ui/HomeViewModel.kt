@@ -27,7 +27,7 @@ import com.stonecode.simplehomescreen.domain.GridSize
 import com.stonecode.simplehomescreen.domain.PlacementFailure
 import com.stonecode.simplehomescreen.domain.SUGGESTION_INACTIVITY_MS
 import com.stonecode.simplehomescreen.domain.UsageRanking
-import com.stonecode.simplehomescreen.domain.dashboardSuggestions
+import com.stonecode.simplehomescreen.domain.arrangeSuggestions
 import com.stonecode.simplehomescreen.domain.launcherCategoryRules
 import com.stonecode.simplehomescreen.storage.CUSTOM_CATEGORY_PREFIX
 import com.stonecode.simplehomescreen.storage.CategoryWidget
@@ -73,7 +73,8 @@ data class HomeState(
     val dashboardItems: List<DashboardItem> = emptyList(),
     val dashboardDraft: List<DashboardItem>? = null,
     val unplacedDashboardItems: List<DashboardItem> = emptyList(),
-    val suggestedApps: List<AppTile> = emptyList(),
+    /** One entry per suggestion slot, in reading order; null is a gap left by an app that stopped qualifying. */
+    val suggestionSlots: List<AppTile?> = emptyList(),
     val categoryWidgets: Map<CategoryId, List<CategoryWidget>> = emptyMap(),
     val dashboardPageNames: Map<Int, String> = emptyMap(),
     /** Every category in page order, including the user's own. */
@@ -127,6 +128,12 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private var refreshJob: Job? = null
     private var suggestionExpiryJob: Job? = null
     private var suggestionUsage: List<AppUsage> = emptyList()
+    /** Which app is in each suggestion slot, kept across launches so suggestions don't reshuffle. */
+    private var suggestionSlots: List<AppId?> = preferencesStore.suggestionSlots.map { slot ->
+        slot?.let { AppId(it.componentName, it.userSerial) }
+    }
+    /** False until usage has been read once, so the saved slots aren't cleared on startup. */
+    private var suggestionUsageLoaded = false
     /** What the rules need to place each app, from the last refresh. */
     private var categoryInputs: Map<StoredAppId, CategoryInput> = emptyMap()
     /** Rows the first dashboard page shows on this screen, once it has been measured. */
@@ -157,6 +164,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         _state.update { it.copy(showUsageAccessPrompt = !hasAccess) }
         if (!hasAccess) {
             suggestionUsage = emptyList()
+            suggestionUsageLoaded = true
             updateSuggestions()
         }
         enqueueRefresh()
@@ -418,15 +426,21 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private fun updateSuggestions() {
         suggestionExpiryJob?.cancel()
         suggestionExpiryJob = null
+        if (!suggestionUsageLoaded) return
         val nowMillis = System.currentTimeMillis()
         val current = _state.value
         val pinned = workspace.dashboardItems.filterIsInstance<DashboardItem.AppShortcut>()
             .map { AppId(it.appId.componentName, it.appId.userSerial) }
-        val displayed = dashboardSuggestions(suggestionUsage, pinned, nowMillis, current.columns)
-        _state.update {
-            it.copy(suggestedApps = displayed.mapNotNull { app -> current.appsById[app.appId.toStoredAppId()] })
+        val slots = arrangeSuggestions(suggestionSlots, suggestionUsage, pinned, nowMillis, current.columns)
+        val slotIds = slots.map { it?.appId }
+        if (slotIds != suggestionSlots) {
+            suggestionSlots = slotIds
+            preferencesStore.suggestionSlots = slotIds.map { it?.toStoredAppId() }
         }
-        val nextExpiry = displayed.minOfOrNull { checkNotNull(it.lastUsedAtMillis) + SUGGESTION_INACTIVITY_MS }
+        _state.update {
+            it.copy(suggestionSlots = slots.map { app -> app?.let { current.appsById[app.appId.toStoredAppId()] } })
+        }
+        val nextExpiry = slots.filterNotNull().minOfOrNull { checkNotNull(it.lastUsedAtMillis) + SUGGESTION_INACTIVITY_MS }
         if (nextExpiry != null) {
             suggestionExpiryJob = viewModelScope.launch {
                 delay(nextExpiry - nowMillis)
@@ -508,6 +522,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             val usage = usageByPackage[app.component.packageName] ?: return@mapNotNull null
             usageByApp.getValue(app.id).copy(launchCount = usage.foregroundVisits)
         }
+        suggestionUsageLoaded = true
 
         val apps = tiles.values.toList()
         _state.update { current ->

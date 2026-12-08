@@ -138,6 +138,10 @@ private fun drawnRows(fitRows: Int, items: List<DashboardItem>): Int =
     maxOf(fitRows, items.maxOfOrNull { it.position.row + it.span.rows } ?: 0)
         .coerceAtMost(MAX_DASHBOARD_ROWS)
 
+/** Suggestion slots split into grid rows, without trailing rows that are all gaps. */
+private fun visibleSuggestionRows(slots: List<AppTile?>, columns: Int): List<List<AppTile?>> =
+    slots.chunked(columns.coerceAtLeast(1)).dropLastWhile { row -> row.all { it == null } }
+
 private fun DashboardEdit.fitsRows(item: DashboardItem, rows: Int): Boolean = when (this) {
     is DashboardEdit.Move -> position.row + item.span.rows <= rows
     is DashboardEdit.Resize -> item.position.row + span.rows <= rows
@@ -172,7 +176,7 @@ internal fun DashboardPage(
     val editing = state.dashboardDraft != null
     val allItems = state.dashboardDraft ?: state.dashboardItems
     val items = remember(allItems, page) { allItems.filter { it.position.page == page } }
-    val suggestions = if (page == 0 && !editing) state.suggestedApps else emptyList()
+    val suggestions = if (page == 0 && !editing) visibleSuggestionRows(state.suggestionSlots, state.columns) else emptyList()
     val density = LocalDensity.current
     val packages = LocalContext.current.packageManager
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -296,14 +300,19 @@ internal fun DashboardPage(
                         modifier = Modifier.padding(start = DashboardAppPadding, top = 8.dp)
                             .semantics { heading() },
                     )
-                    Row {
-                        for (app in suggestions) {
-                            key(app.key) {
+                    // Each app keeps its slot; an empty one stays empty until a new suggestion takes it.
+                    for (row in suggestions) {
+                        Row {
+                            for (app in row) {
                                 Box(
                                     Modifier.size(cell.width, cell.height).padding(DashboardAppPadding),
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    AppCell(app, dashboardAction = suggestionAction(app))
+                                    if (app != null) {
+                                        key(app.key) {
+                                            AppCell(app, dashboardAction = suggestionAction(app))
+                                        }
+                                    }
                                 }
                             }
                         }

@@ -86,6 +86,13 @@ class PreferencesStore(context: Context) {
         key.removePrefix(KEY_ICON_SIZE_PREFIX) to size
     }.toMap()
 
+    /** Which app sits in each suggestion slot, in order; null is a gap. */
+    var suggestionSlots: List<StoredAppId?>
+        get() = decodeSuggestionSlots(prefs.getString(KEY_SUGGESTION_SLOTS, null))
+        set(value) {
+            prefs.edit().putString(KEY_SUGGESTION_SLOTS, encodeSuggestionSlots(value)).apply()
+        }
+
     fun setPageIconSize(pageKey: String, size: IconSize) {
         val key = KEY_ICON_SIZE_PREFIX + pageKey
         if (size == IconSize.MEDIUM) {
@@ -134,6 +141,7 @@ class PreferencesStore(context: Context) {
         private const val KEY_USAGE_PROMPT_DISMISSED = "usage_prompt_dismissed"
         private const val KEY_ONBOARDING_COMPLETED = "onboarding_completed"
         private const val KEY_ICON_SIZE_PREFIX = "icon_size:"
+        private const val KEY_SUGGESTION_SLOTS = "suggestion_slots"
 
         const val MIN_GRID_COLUMNS = 3
         const val MAX_GRID_COLUMNS = 8
@@ -151,6 +159,19 @@ private val legacyCategoryIds = mapOf(
 
 internal fun migrateHiddenCategoryIds(saved: Set<String>): Set<String> =
     saved.mapTo(mutableSetOf()) { legacyCategoryIds[it]?.value ?: it }
+
+/** One slot per line as `userSerial:componentName`; an empty line is a gap. */
+internal fun encodeSuggestionSlots(slots: List<StoredAppId?>): String =
+    slots.joinToString("\n") { slot -> slot?.let { "${it.userSerial}:${it.componentName}" }.orEmpty() }
+
+internal fun decodeSuggestionSlots(raw: String?): List<StoredAppId?> {
+    if (raw.isNullOrEmpty()) return emptyList()
+    return raw.split('\n').map { line ->
+        val serial = line.substringBefore(':', "").toLongOrNull()
+        val component = line.substringAfter(':', "")
+        if (serial != null && '/' in component) StoredAppId(component, serial) else null
+    }
+}
 
 internal fun parseNavigationLayout(raw: String?): NavigationLayout =
     NavigationLayout.entries.firstOrNull { it.storageKey == raw } ?: NavigationLayout.CATEGORY_STRIP
