@@ -1,0 +1,1 @@
+The welcome screen now explains suggested apps and that pinned apps stay where you put them.
