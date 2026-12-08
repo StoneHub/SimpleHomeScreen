@@ -1,0 +1,1 @@
+Suggested apps fill two rows and keep their spots. When one expires, it leaves a gap for the next suggestion.
