@@ -4,8 +4,9 @@ What it does:
 <ul>
 <li>Dashboard: pin apps and widgets to an editable grid. Placements survive a restart. In edit mode, drag an app to the screen edge to move it to another dashboard page.</li>
 <li>Hold empty space to edit the page, add a widget or rename the page. In edit mode, Auto sort reorders a page by smart ranking, most used, last used, name or icon color.</li>
-<li>Category pages: installed apps are grouped from Android app metadata and built-in package rules. Category pages can hold their own widgets.</li>
-<li>Optional usage access ranks apps within each category. It never rearranges the dashboard, and you can skip it.</li>
+<li>Category pages: installed apps are grouped from Android app metadata and built-in package rules. Hold an app to move it to another category or a new one you name. Category pages can hold their own widgets.</li>
+<li>Suggested apps: with usage access, the dashboard suggests apps you use repeatedly, in up to two rows. Each suggestion keeps its spot. One you haven't opened for 72 hours leaves a gap, and the next suggestion fills it.</li>
+<li>Optional usage access also ranks apps within each category. It never moves your pinned apps, and you can skip it.</li>
 <li>Searchable All Apps drawer</li>
 <li>Personal and work-profile apps are kept distinct</li>
 <li>Your system wallpaper shows through a frosted acrylic backdrop, with light and dark treatments and Material You colors</li>
@@ -14,4 +15,4 @@ What it does:
 
 Everything stays on the phone: no account, no cloud sync and no network access.
 
-Simple Home is in early development. Some planned pieces, such as manual category overrides and a guided first run, are not finished yet.
+Simple Home is in early development.
