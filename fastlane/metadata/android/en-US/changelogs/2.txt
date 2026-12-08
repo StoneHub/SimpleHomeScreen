@@ -1,0 +1,2 @@
+The Dashboard suggests apps you use repeatedly and removes suggestions after 72 hours of inactivity. Pinned apps stay put.
+App categories are broader, and you can move apps between them.
