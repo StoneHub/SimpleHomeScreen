@@ -39,6 +39,7 @@ import com.stonecode.simplehomescreen.storage.DashboardChange
 import com.stonecode.simplehomescreen.storage.IconSize
 import com.stonecode.simplehomescreen.storage.DashboardEdit
 import com.stonecode.simplehomescreen.storage.DashboardEditSession
+import com.stonecode.simplehomescreen.storage.DockShortcut
 import com.stonecode.simplehomescreen.storage.DashboardWorkspace
 import com.stonecode.simplehomescreen.storage.GridSpan
 import com.stonecode.simplehomescreen.storage.PreferencesStore
@@ -47,6 +48,7 @@ import com.stonecode.simplehomescreen.storage.Workspace
 import com.stonecode.simplehomescreen.storage.WorkspaceLoadResult
 import com.stonecode.simplehomescreen.storage.WorkspaceSaveResult
 import com.stonecode.simplehomescreen.storage.WorkspaceStore
+import com.stonecode.simplehomescreen.storage.toDockId
 import com.stonecode.simplehomescreen.storage.toStoredAppId
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -88,7 +90,9 @@ data class HomeState(
     val loading: Boolean = true,
     val loadError: String? = null,
     val workspaceError: String? = null,
-    val onboardingCompleted: Boolean = false
+    val onboardingCompleted: Boolean = false,
+    /** Apps pinned to the persistent bottom dock, resolved against installed apps and in order. */
+    val dockApps: List<AppTile> = emptyList()
 )
 
 private const val MAX_PAGE_NAME_LENGTH = 40
@@ -206,6 +210,36 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun saveCategoryWidgets(widgets: List<CategoryWidget>): Boolean =
         saveWorkspace(workspace.copy(categoryWidgets = widgets))
+
+    /** Resolves the saved dock against installed apps, keeping order and dropping missing apps. */
+    private fun resolveDock(): List<AppTile> {
+        val state = _state.value
+        return workspace.dockApps.sortedBy { it.order }
+            .mapNotNull { shortcut -> state.appsById[shortcut.appId] }
+            .distinctBy { it.key }
+    }
+
+    /** Pins an app to the dock, or unpins it when it is already there. */
+    internal fun toggleDockApp(appId: AppId): DashboardEditStatus {
+        val storedId = appId.toStoredAppId()
+        val existing = workspace.dockApps.firstOrNull { it.appId == storedId }
+        val updated = if (existing == null) {
+            workspace.dockApps + DockShortcut(
+                id = storedId.toDockId(),
+                appId = storedId,
+                order = (workspace.dockApps.maxOfOrNull { it.order } ?: -1) + 1,
+            )
+        } else {
+            workspace.dockApps.filterNot { it.id == existing.id }
+        }
+        if (!saveWorkspace(workspace.copy(dockApps = updated))) return DashboardEditStatus.FAILED
+        _state.update { it.copy(dockApps = resolveDock()) }
+        return DashboardEditStatus.SAVED
+    }
+
+    /** True when [appId] is pinned to the dock. */
+    internal fun isDocked(appId: AppId): Boolean =
+        workspace.dockApps.any { it.appId == appId.toStoredAppId() }
 
     internal fun renameDashboardPage(page: Int, name: String): DashboardEditStatus {
         val trimmed = name.trim().take(MAX_PAGE_NAME_LENGTH)
@@ -537,6 +571,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         updateSuggestions()
+        _state.update { it.copy(dockApps = resolveDock()) }
     }
 
     private fun categoryFor(input: CategoryInput, useOverride: Boolean = true): CategoryId =

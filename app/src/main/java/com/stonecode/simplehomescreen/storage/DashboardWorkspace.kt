@@ -269,6 +269,11 @@ internal class DashboardWorkspace(
 
 internal fun AppId.toStoredAppId() = StoredAppId(componentName, userSerial)
 
+/** Stable identity for a dock entry, distinct from dashboard shortcut ids. */
+internal fun StoredAppId.toDockId(): String = "dock:$componentName@$userSerial"
+
+internal fun AppId.toDockId(): String = toStoredAppId().toDockId()
+
 internal fun DashboardItem.toPlacement(
     position: PlacementPosition = PlacementPosition(this.position.page, this.position.column, this.position.row),
     span: PlacementSpan = PlacementSpan(this.span.columns, this.span.rows),

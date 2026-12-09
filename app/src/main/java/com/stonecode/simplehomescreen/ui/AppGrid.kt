@@ -94,6 +94,7 @@ internal data class DashboardMenuAction(val label: Int, val invoke: () -> Unit)
 internal fun AppCell(
     app: AppTile?,
     dashboardAction: DashboardMenuAction? = null,
+    dockAction: DashboardMenuAction? = null,
     fallbackLabel: String = "",
     modifier: Modifier = Modifier,
     interactive: Boolean = true,
@@ -102,6 +103,7 @@ internal fun AppCell(
     AppMenuAnchor(
         packageName = app?.packageName.orEmpty(),
         dashboardAction = dashboardAction,
+        dockAction = dockAction,
         appId = app?.appId,
         onClick = app?.launch,
         enabled = interactive,
@@ -132,12 +134,13 @@ internal fun AppMenuAnchor(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     appId: AppId? = null,
+    dockAction: DashboardMenuAction? = null,
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
     val moveToCategory = LocalMoveToCategory.current
     var showMenu by remember { mutableStateOf(false) }
-    val canShowMenu = packageName.isNotEmpty() || dashboardAction != null
+    val canShowMenu = packageName.isNotEmpty() || dashboardAction != null || dockAction != null
 
     Box(
         modifier = modifier.combinedClickable(
@@ -154,6 +157,15 @@ internal fun AppMenuAnchor(
                     onClick = {
                         showMenu = false
                         dashboardAction.invoke()
+                    },
+                )
+            }
+            if (dockAction != null) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(dockAction.label)) },
+                    onClick = {
+                        showMenu = false
+                        dockAction.invoke()
                     },
                 )
             }

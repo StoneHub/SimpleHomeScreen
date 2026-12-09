@@ -83,6 +83,8 @@
     <string name="app_info">App info</string>
     <string name="uninstall">Uninstall</string>
     <string name="move_to_category">Move to category</string>
+    <string name="dock_add">Add to dock</string>
+    <string name="dock_remove">Remove from dock</string>
     <string name="category_automatic">Automatic (%1$s)</string>
     <string name="category_new">New category…</string>
     <string name="category_new_title">New category</string>

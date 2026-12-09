@@ -60,6 +60,7 @@ internal fun CategoryPage(
     columns: Int,
     controller: WidgetController,
     dashboardAction: (AppTile) -> DashboardMenuAction?,
+    dockAction: (AppTile) -> DashboardMenuAction? = { null },
     onAddWidget: () -> Unit,
     onRemoveWidget: (CategoryWidget) -> Unit,
     iconSize: IconSize = IconSize.MEDIUM,
@@ -126,7 +127,7 @@ internal fun CategoryPage(
             }
             items(apps, key = { it.key }) { app ->
                 Box(Modifier.registerBounds(app.key, itemCoordinates)) {
-                    AppCell(app, dashboardAction = dashboardAction(app))
+                    AppCell(app, dashboardAction = dashboardAction(app), dockAction = dockAction(app))
                 }
             }
         }
