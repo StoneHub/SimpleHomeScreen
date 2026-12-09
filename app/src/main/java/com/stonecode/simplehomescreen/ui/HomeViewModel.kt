@@ -63,7 +63,7 @@ data class PageInfo(
 )
 
 internal enum class DashboardEditStatus {
-    SAVED, FULL, FAILED
+    SAVED, FULL, DOCK_FULL, FAILED
 }
 
 data class HomeState(
@@ -96,6 +96,12 @@ data class HomeState(
 )
 
 private const val MAX_PAGE_NAME_LENGTH = 40
+
+/**
+ * The most apps the bottom dock holds. It renders as one non-scrolling row of equally weighted
+ * icons, so past this count each icon shrinks below a comfortable tap target.
+ */
+const val MAX_DOCK_APPS = 6
 
 class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -224,6 +230,9 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         val storedId = appId.toStoredAppId()
         val existing = workspace.dockApps.firstOrNull { it.appId == storedId }
         val updated = if (existing == null) {
+            // The dock is a single non-scrolling row, so cap it to keep every icon a tappable
+            // target. Pinning past the cap is refused rather than squeezing the row.
+            if (workspace.dockApps.size >= MAX_DOCK_APPS) return DashboardEditStatus.DOCK_FULL
             workspace.dockApps + DockShortcut(
                 id = storedId.toDockId(),
                 appId = storedId,

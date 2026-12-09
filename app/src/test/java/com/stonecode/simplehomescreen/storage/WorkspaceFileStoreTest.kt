@@ -104,6 +104,67 @@ class WorkspaceFileStoreTest {
     }
 
     @Test
+    fun v1WorkspaceMigratesKeepingContentsAndLeavingDockEmpty() {
+        // A populated v1 workspace (the previous release shape, before the dock existed). It has
+        // app shortcuts, a category override, a category widget, a page name, and a custom
+        // category. Migrating to the current schema must preserve every one of them and simply add
+        // an empty dock, so a user's dashboard survives the upgrade untouched.
+        val appId = StoredAppId("com.example.notes/.Main", 0)
+        // The in-memory Workspace only accepts the current schema, so build it at the current
+        // version, encode it, then downgrade the encoded schemaVersion to v1 (the shape the
+        // previous release wrote). This is a genuine v1 file on disk.
+        val current = Workspace(
+            dashboardItems = listOf(
+                DashboardItem.AppShortcut(
+                    id = "app:0:com.example.notes/.Main",
+                    appId = appId,
+                    position = GridPosition(0, 1, 2),
+                ),
+                DashboardItem.Widget(
+                    id = "widget:17",
+                    appWidgetId = 17,
+                    provider = "com.widgets/.WeatherProvider",
+                    position = GridPosition(1, 0, 0),
+                    span = GridSpan(3, 2),
+                ),
+            ),
+            categoryOverrides = mapOf(appId to "work_finance"),
+            categoryWidgets = listOf(
+                CategoryWidget(
+                    id = "category-widget:23",
+                    appWidgetId = 23,
+                    provider = "com.slack/.WidgetProvider",
+                    categoryId = "communication",
+                    heightDp = 180,
+                ),
+            ),
+            dashboardPageNames = mapOf(0 to "Home", 2 to "Work \"stuff\""),
+            customCategories = listOf(CustomCategory("custom:farm", "Farm")),
+        )
+        val v1Text = WorkspaceJsonCodec().encode(current)
+            .replace("\"schemaVersion\":2", "\"schemaVersion\":1")
+        file.writeText(v1Text)
+
+        val result = store.load() as WorkspaceLoadResult.Loaded
+
+        // v1 is the immediately-preceding schema, so it loads in place without a migration event.
+        assertEquals(null, result.migratedFromVersion)
+        assertEquals(Workspace.CURRENT_SCHEMA_VERSION, result.workspace.schemaVersion)
+        assertEquals(emptyList<DockShortcut>(), result.workspace.dockApps)
+        // Every other field survives the upgrade byte-for-byte.
+        assertEquals(current.dashboardItems, result.workspace.dashboardItems)
+        assertEquals(current.categoryOverrides, result.workspace.categoryOverrides)
+        assertEquals(current.categoryWidgets, result.workspace.categoryWidgets)
+        assertEquals(current.dashboardPageNames, result.workspace.dashboardPageNames)
+        assertEquals(current.customCategories, result.workspace.customCategories)
+
+        // A save after the upgrade still carries the migrated contents and stays a valid v2.
+        assertEquals(WorkspaceSaveResult.Saved, store.save(result.workspace))
+        val reloaded = store.load() as WorkspaceLoadResult.Loaded
+        assertEquals(result.workspace, reloaded.workspace)
+    }
+
+    @Test
     fun corruptFileReturnsRecoverySignalAndDoesNotModifySource() {
         val corrupt = "{ definitely-not-json"
         file.writeText(corrupt)

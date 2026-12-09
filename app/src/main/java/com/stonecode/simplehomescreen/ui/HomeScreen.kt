@@ -123,6 +123,7 @@ fun HomeScreen(
         when (status) {
             DashboardEditStatus.SAVED -> Unit
             DashboardEditStatus.FULL -> showMessage(R.string.dashboard_full)
+            DashboardEditStatus.DOCK_FULL -> showMessage(R.string.dock_full)
             DashboardEditStatus.FAILED -> showMessage(R.string.workspace_recovery_required)
         }
     }

@@ -311,7 +311,11 @@ internal fun DashboardPage(
                                 ) {
                                     if (app != null) {
                                         key(app.key) {
-                                            AppCell(app, dashboardAction = suggestionAction(app))
+                                            AppCell(
+                                                app,
+                                                dashboardAction = suggestionAction(app),
+                                                dockAction = dockAction(app),
+                                            )
                                         }
                                     }
                                 }
