@@ -159,6 +159,15 @@ fun HomeScreen(
         }
     }
 
+    fun hideAction(app: AppTile): DashboardMenuAction? {
+        val id = app.appId ?: return null
+        return if (!viewModel.isAppHidden(id)) {
+            DashboardMenuAction(R.string.hide_app) { reportEdit(viewModel.toggleAppHidden(id)) }
+        } else {
+            DashboardMenuAction(R.string.unhide_app) { reportEdit(viewModel.toggleAppHidden(id)) }
+        }
+    }
+
     fun removeDashboardItem(item: DashboardItem) {
         if (editingDashboard && item is DashboardItem.Widget) {
             if (!viewModel.stageWidgetRemoval(item.id)) {
@@ -431,6 +440,7 @@ fun HomeScreen(
                             controller = widgetController,
                             suggestionAction = ::dashboardAction,
                             dockAction = ::dockAction,
+                            hideAction = ::hideAction,
                             onRemove = ::removeDashboardItem,
                             onAddWidget = { startWidgetPicker() },
                             onEdit = viewModel::startDashboardEdit,
@@ -483,6 +493,7 @@ fun HomeScreen(
                             controller = widgetController,
                             dashboardAction = ::dashboardAction,
                             dockAction = ::dockAction,
+                            hideAction = ::hideAction,
                             onAddWidget = { startWidgetPicker(category) },
                             onRemoveWidget = { widget ->
                                 val status = viewModel.onCategoryWidgetRemoved(widget.id)
@@ -572,7 +583,8 @@ fun HomeScreen(
             }),
             onAddWidget = { startWidgetPicker() },
             dashboardAction = ::dashboardAction,
-            dockAction = ::dockAction
+            dockAction = ::dockAction,
+            hideAction = ::hideAction
         )
     }
     }

@@ -86,6 +86,8 @@
     <string name="dock_add">Add to dock</string>
     <string name="dock_remove">Remove from dock</string>
     <string name="dock_full">Dock is full</string>
+    <string name="hide_app">Hide from dashboard</string>
+    <string name="unhide_app">Show on dashboard</string>
     <string name="category_automatic">Automatic (%1$s)</string>
     <string name="category_new">New category…</string>
     <string name="category_new_title">New category</string>

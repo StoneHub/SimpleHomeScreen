@@ -250,6 +250,35 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     internal fun isDocked(appId: AppId): Boolean =
         workspace.dockApps.any { it.appId == appId.toStoredAppId() }
 
+    /** True when the user hid [appId] from the dashboard. */
+    internal fun isAppHidden(appId: AppId): Boolean =
+        preferencesStore.isAppHidden(appId.toStoredAppId())
+
+    /**
+     * Hides an app from the dashboard, or shows it again. Hiding also drops any dashboard pin for
+     * that app, since a hidden app should not sit on the dashboard. The app stays in the All Apps
+     * drawer and its category page either way.
+     */
+    internal fun toggleAppHidden(appId: AppId): DashboardEditStatus {
+        val storedId = appId.toStoredAppId()
+        val hide = !preferencesStore.isAppHidden(storedId)
+        preferencesStore.setAppHidden(storedId, hide)
+        if (hide) {
+            // Drop any pin so the hidden app leaves the dashboard immediately.
+            val pinned = workspace.dashboardItems.filterIsInstance<DashboardItem.AppShortcut>()
+                .firstOrNull { it.appId == storedId }
+            if (pinned != null) {
+                val status = editDashboard(
+                    dashboard(_state.value.columns).remove(workspace.dashboardItems, pinned.id)
+                )
+                if (status == DashboardEditStatus.FAILED) return DashboardEditStatus.FAILED
+            }
+        }
+        // Re-run suggestions so a shown app can requalify and a hidden one drops out.
+        updateSuggestions()
+        return DashboardEditStatus.SAVED
+    }
+
     internal fun renameDashboardPage(page: Int, name: String): DashboardEditStatus {
         val trimmed = name.trim().take(MAX_PAGE_NAME_LENGTH)
         val names = if (trimmed.isEmpty()) {
@@ -474,7 +503,9 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         val current = _state.value
         val pinned = workspace.dashboardItems.filterIsInstance<DashboardItem.AppShortcut>()
             .map { AppId(it.appId.componentName, it.appId.userSerial) }
-        val slots = arrangeSuggestions(suggestionSlots, suggestionUsage, pinned, nowMillis, current.columns)
+        // Apps the user hid never become suggestions, even if they keep qualifying by use.
+        val visibleUsage = suggestionUsage.filterNot { preferencesStore.isAppHidden(it.appId.toStoredAppId()) }
+        val slots = arrangeSuggestions(suggestionSlots, visibleUsage, pinned, nowMillis, current.columns)
         val slotIds = slots.map { it?.appId }
         if (slotIds != suggestionSlots) {
             suggestionSlots = slotIds

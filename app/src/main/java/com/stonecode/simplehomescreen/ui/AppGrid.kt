@@ -95,6 +95,7 @@ internal fun AppCell(
     app: AppTile?,
     dashboardAction: DashboardMenuAction? = null,
     dockAction: DashboardMenuAction? = null,
+    hideAction: DashboardMenuAction? = null,
     fallbackLabel: String = "",
     modifier: Modifier = Modifier,
     interactive: Boolean = true,
@@ -104,6 +105,7 @@ internal fun AppCell(
         packageName = app?.packageName.orEmpty(),
         dashboardAction = dashboardAction,
         dockAction = dockAction,
+        hideAction = hideAction,
         appId = app?.appId,
         onClick = app?.launch,
         enabled = interactive,
@@ -135,12 +137,13 @@ internal fun AppMenuAnchor(
     enabled: Boolean = true,
     appId: AppId? = null,
     dockAction: DashboardMenuAction? = null,
+    hideAction: DashboardMenuAction? = null,
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
     val moveToCategory = LocalMoveToCategory.current
     var showMenu by remember { mutableStateOf(false) }
-    val canShowMenu = packageName.isNotEmpty() || dashboardAction != null || dockAction != null
+    val canShowMenu = packageName.isNotEmpty() || dashboardAction != null || dockAction != null || hideAction != null
 
     Box(
         modifier = modifier.combinedClickable(
@@ -166,6 +169,15 @@ internal fun AppMenuAnchor(
                     onClick = {
                         showMenu = false
                         dockAction.invoke()
+                    },
+                )
+            }
+            if (hideAction != null) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(hideAction.label)) },
+                    onClick = {
+                        showMenu = false
+                        hideAction.invoke()
                     },
                 )
             }

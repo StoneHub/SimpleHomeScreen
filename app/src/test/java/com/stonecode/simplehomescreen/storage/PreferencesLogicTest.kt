@@ -25,6 +25,26 @@ class PreferencesLogicTest {
     }
 
     @Test
+    fun launcherPreferencesRespectsHiddenApps() {
+        val secureFolder = StoredAppId("com.sec.knox.folder/.FolderActivity", 0)
+        val other = StoredAppId("com.example.app/.Main", 0)
+        val prefs = LauncherPreferences(
+            hiddenAppIds = setOf(encodeAppId(secureFolder)),
+        )
+        assertTrue(prefs.isAppHidden(secureFolder))
+        assertFalse(prefs.isAppHidden(other))
+    }
+
+    @Test
+    fun hiddenAppIdEncodingIsStableAndProfileSpecific() {
+        val a = StoredAppId("com.sec.knox.folder/.FolderActivity", 0)
+        val sameDifferentProfile = StoredAppId("com.sec.knox.folder/.FolderActivity", 10)
+        assertEquals(encodeAppId(a), encodeAppId(StoredAppId("com.sec.knox.folder/.FolderActivity", 0)))
+        // A different user profile is a different app, so it must not collide.
+        assertFalse(encodeAppId(a) == encodeAppId(sameDifferentProfile))
+    }
+
+    @Test
     fun suggestionSlotsRoundTripWithGaps() {
         val slots = listOf(StoredAppId("com.a/.Main", 0), null, StoredAppId("com.b/com.b.Home", 10), null)
         assertEquals(slots, decodeSuggestionSlots(encodeSuggestionSlots(slots)))

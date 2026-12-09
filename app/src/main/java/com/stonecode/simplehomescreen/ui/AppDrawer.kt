@@ -46,6 +46,7 @@ internal fun AppDrawer(
     onAddWidget: (() -> Unit)? = null,
     dashboardAction: (AppTile) -> DashboardMenuAction? = { null },
     dockAction: (AppTile) -> DashboardMenuAction? = { null },
+    hideAction: (AppTile) -> DashboardMenuAction? = { null },
 ) {
     if (!visible) return
 
@@ -143,6 +144,7 @@ internal fun AppDrawer(
                     apps = displayApps,
                     dashboardAction = dashboardAction,
                     dockAction = dockAction,
+                    hideAction = hideAction,
                     showSections = searchQuery.isBlank(),
                     onAppClick = { app ->
                         app.launch()
@@ -226,6 +228,7 @@ private fun AppListWithSections(
     modifier: Modifier = Modifier,
     dashboardAction: (AppTile) -> DashboardMenuAction? = { null },
     dockAction: (AppTile) -> DashboardMenuAction? = { null },
+    hideAction: (AppTile) -> DashboardMenuAction? = { null },
 ) {
     val orderedApps = if (showSections) apps.sortedBy { it.label.lowercase() } else apps
     LazyVerticalGrid(
@@ -243,6 +246,7 @@ private fun AppListWithSections(
                 app = app,
                 dashboardAction = dashboardAction(app),
                 dockAction = dockAction(app),
+                hideAction = hideAction(app),
                 onClick = { onAppClick(app) }
             )
         }
@@ -295,11 +299,13 @@ private fun DrawerAppItem(
     modifier: Modifier = Modifier,
     dashboardAction: DashboardMenuAction? = null,
     dockAction: DashboardMenuAction? = null,
+    hideAction: DashboardMenuAction? = null,
 ) {
     AppMenuAnchor(
         packageName = app.packageName,
         dashboardAction = dashboardAction,
         dockAction = dockAction,
+        hideAction = hideAction,
         appId = app.appId,
         onClick = onClick,
         modifier = modifier.widthIn(min = 80.dp),
