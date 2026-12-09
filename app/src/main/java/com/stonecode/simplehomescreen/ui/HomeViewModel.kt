@@ -42,12 +42,14 @@ import com.stonecode.simplehomescreen.storage.DashboardEditSession
 import com.stonecode.simplehomescreen.storage.DockShortcut
 import com.stonecode.simplehomescreen.storage.DashboardWorkspace
 import com.stonecode.simplehomescreen.storage.GridSpan
+import com.stonecode.simplehomescreen.storage.HiddenAppCoordinator
 import com.stonecode.simplehomescreen.storage.PreferencesStore
 import com.stonecode.simplehomescreen.storage.StoredAppId
 import com.stonecode.simplehomescreen.storage.Workspace
 import com.stonecode.simplehomescreen.storage.WorkspaceLoadResult
 import com.stonecode.simplehomescreen.storage.WorkspaceSaveResult
 import com.stonecode.simplehomescreen.storage.WorkspaceStore
+import com.stonecode.simplehomescreen.storage.encodeHiddenAppKey
 import com.stonecode.simplehomescreen.storage.toDockId
 import com.stonecode.simplehomescreen.storage.toStoredAppId
 import kotlinx.coroutines.Job
@@ -92,7 +94,12 @@ data class HomeState(
     val workspaceError: String? = null,
     val onboardingCompleted: Boolean = false,
     /** Apps pinned to the persistent bottom dock, resolved against installed apps and in order. */
-    val dockApps: List<AppTile> = emptyList()
+    val dockApps: List<AppTile> = emptyList(),
+    /**
+     * Keys of apps the user hid from the dashboard, in `userSerial:componentName` form. Kept in
+     * state so menus can show a hide or show action that tracks the latest choice.
+     */
+    val hiddenAppIds: Set<String> = emptySet()
 )
 
 private const val MAX_PAGE_NAME_LENGTH = 40
@@ -128,6 +135,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             workspaceError = recoveryRequired?.problem?.toString(),
             onboardingCompleted = preferencesStore.onboardingCompleted,
             pageIconSizes = preferencesStore.pageIconSizes(),
+            hiddenAppIds = preferencesStore.preferences.value.hiddenAppIds,
         )
     )
     val state: StateFlow<HomeState> = _state
@@ -252,7 +260,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     /** True when the user hid [appId] from the dashboard. */
     internal fun isAppHidden(appId: AppId): Boolean =
-        preferencesStore.isAppHidden(appId.toStoredAppId())
+        encodeHiddenAppKey(appId.toStoredAppId()) in _state.value.hiddenAppIds
 
     /**
      * Hides an app from the dashboard, or shows it again. Hiding also drops any dashboard pin for
@@ -260,19 +268,33 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
      * drawer and its category page either way.
      */
     internal fun toggleAppHidden(appId: AppId): DashboardEditStatus {
-        val storedId = appId.toStoredAppId()
-        val hide = !preferencesStore.isAppHidden(storedId)
-        preferencesStore.setAppHidden(storedId, hide)
-        if (hide) {
-            // Drop any pin so the hidden app leaves the dashboard immediately.
-            val pinned = workspace.dashboardItems.filterIsInstance<DashboardItem.AppShortcut>()
-                .firstOrNull { it.appId == storedId }
-            if (pinned != null) {
-                val status = editDashboard(
-                    dashboard(_state.value.columns).remove(workspace.dashboardItems, pinned.id)
-                )
-                if (status == DashboardEditStatus.FAILED) return DashboardEditStatus.FAILED
-            }
+        val coordinator = HiddenAppCoordinator(
+            isHidden = { key -> key in _state.value.hiddenAppIds },
+            setHidden = { storedId, hide -> preferencesStore.setAppHidden(storedId, hide) },
+            findPin = { storedId ->
+                workspace.dashboardItems.filterIsInstance<DashboardItem.AppShortcut>()
+                    .firstOrNull { it.appId == storedId }
+            },
+            // Remove the pin through the placement engine and only treat it as done once that save
+            // succeeds. The pin lives in the workspace file and the hide flag in preferences, so
+            // there is no single transaction; bailing on a failed pin removal keeps the two from
+            // drifting apart.
+            removePin = { pinId ->
+                editDashboard(
+                    dashboard(_state.value.columns).remove(workspace.dashboardItems, pinId)
+                ) != DashboardEditStatus.FAILED
+            },
+        )
+        val key = encodeHiddenAppKey(appId.toStoredAppId())
+        when (coordinator.toggle(appId, key)) {
+            HiddenAppCoordinator.Result.PIN_REMOVAL_FAILED -> return DashboardEditStatus.FAILED
+            HiddenAppCoordinator.Result.TOGGLED -> Unit
+        }
+        _state.update {
+            it.copy(
+                hiddenAppIds = if (key in _state.value.hiddenAppIds) it.hiddenAppIds + key
+                else it.hiddenAppIds - key
+            )
         }
         // Re-run suggestions so a shown app can requalify and a hidden one drops out.
         updateSuggestions()
@@ -504,7 +526,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         val pinned = workspace.dashboardItems.filterIsInstance<DashboardItem.AppShortcut>()
             .map { AppId(it.appId.componentName, it.appId.userSerial) }
         // Apps the user hid never become suggestions, even if they keep qualifying by use.
-        val visibleUsage = suggestionUsage.filterNot { preferencesStore.isAppHidden(it.appId.toStoredAppId()) }
+        val hidden = _state.value.hiddenAppIds
+        val visibleUsage = suggestionUsage.filterNot { encodeHiddenAppKey(it.appId.toStoredAppId()) in hidden }
         val slots = arrangeSuggestions(suggestionSlots, visibleUsage, pinned, nowMillis, current.columns)
         val slotIds = slots.map { it?.appId }
         if (slotIds != suggestionSlots) {

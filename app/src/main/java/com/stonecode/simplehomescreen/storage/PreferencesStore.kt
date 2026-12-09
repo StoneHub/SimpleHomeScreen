@@ -30,8 +30,8 @@ data class LauncherPreferences(
 ) {
     fun isCategoryVisible(categoryId: CategoryId): Boolean = categoryId.value !in hiddenCategoryIds
 
-    /** True when the app is hidden from the dashboard. Keyed by `userSerial:componentName`. */
-    fun isAppHidden(appId: StoredAppId): Boolean = encodeAppId(appId) in hiddenAppIds
+    /** True when the app is hidden from the dashboard. Keyed by package profile. */
+    fun isAppHidden(appId: StoredAppId): Boolean = encodeHiddenAppKey(appId) in hiddenAppIds
 }
 
 class PreferencesStore(context: Context) {
@@ -128,12 +128,14 @@ class PreferencesStore(context: Context) {
 
     /**
      * Hides an app from the dashboard suggestions and pins. The app stays in the All Apps drawer
-     * and its category page, so hiding never removes access to it. Keyed by stable app identity.
+     * and its category page, so hiding never removes access to it. Keyed by package profile
+     * (package and user profile), so hiding one activity of a multi-component package hides the
+     * whole package, matching how suggestions and pins identify an app.
      */
     fun isAppHidden(appId: StoredAppId): Boolean = _preferences.value.isAppHidden(appId)
 
     fun setAppHidden(appId: StoredAppId, hidden: Boolean) {
-        val key = encodeAppId(appId)
+        val key = encodeHiddenAppKey(appId)
         val updated = if (hidden) {
             _preferences.value.hiddenAppIds + key
         } else {
@@ -192,6 +194,15 @@ internal fun encodeSuggestionSlots(slots: List<StoredAppId?>): String =
 
 /** Stable key for a hidden app, matching the suggestion-slot identity format. */
 internal fun encodeAppId(appId: StoredAppId): String = "${appId.userSerial}:${appId.componentName}"
+
+/**
+ * Key for hiding an app, matching the package-profile identity the suggestions engine and the
+ * dashboard use (package plus user profile, ignoring the component). Hiding one activity of a
+ * multi-component package therefore hides the whole package, and the choice survives an app whose
+ * launcher activity changes between releases.
+ */
+internal fun encodeHiddenAppKey(appId: StoredAppId): String =
+    "${appId.userSerial}:${appId.componentName.substringBefore('/')}"
 
 internal fun decodeSuggestionSlots(raw: String?): List<StoredAppId?> {
     if (raw.isNullOrEmpty()) return emptyList()

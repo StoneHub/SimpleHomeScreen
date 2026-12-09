@@ -63,6 +63,7 @@ import com.stonecode.simplehomescreen.R
 import com.stonecode.simplehomescreen.storage.DashboardEdit
 import com.stonecode.simplehomescreen.storage.DashboardItem
 import com.stonecode.simplehomescreen.storage.dashboardPageCount
+import com.stonecode.simplehomescreen.storage.encodeHiddenAppKey
 import com.stonecode.simplehomescreen.storage.toStoredAppId
 import com.stonecode.simplehomescreen.widgets.WidgetController
 import kotlinx.coroutines.launch
@@ -139,7 +140,16 @@ fun HomeScreen(
 
     fun dashboardAction(app: AppTile): DashboardMenuAction? {
         val id = app.appId ?: return null
-        val shortcut = pinnedApps[id.toStoredAppId()]
+        val storedId = id.toStoredAppId()
+        // A hidden app has no dashboard pin (hiding removes it), so the menu should offer to show
+        // it rather than to pin it. Read the reactive hidden set so the menu tracks the latest
+        // choice instead of a stale one-shot query.
+        if (encodeHiddenAppKey(storedId) in state.hiddenAppIds) {
+            return DashboardMenuAction(R.string.unhide_app) {
+                reportEdit(viewModel.toggleAppHidden(id))
+            }
+        }
+        val shortcut = pinnedApps[storedId]
         return if (shortcut == null) {
             DashboardMenuAction(R.string.dashboard_add_app) { reportEdit(viewModel.onAppPinned(id)) }
         } else {
@@ -151,6 +161,13 @@ fun HomeScreen(
 
     fun dockAction(app: AppTile): DashboardMenuAction? {
         val id = app.appId ?: return null
+        // The dock is hidden-aware too: hiding an app drops it from the dashboard, and re-pinning a
+        // hidden app to the dock would silently resurface it. Offer to show it instead.
+        if (encodeHiddenAppKey(id.toStoredAppId()) in state.hiddenAppIds) {
+            return DashboardMenuAction(R.string.unhide_app) {
+                reportEdit(viewModel.toggleAppHidden(id))
+            }
+        }
         val docked = id.toStoredAppId() in dockedAppIds
         return if (!docked) {
             DashboardMenuAction(R.string.dock_add) { reportEdit(viewModel.toggleDockApp(id)) }
@@ -161,7 +178,7 @@ fun HomeScreen(
 
     fun hideAction(app: AppTile): DashboardMenuAction? {
         val id = app.appId ?: return null
-        return if (!viewModel.isAppHidden(id)) {
+        return if (encodeHiddenAppKey(id.toStoredAppId()) !in state.hiddenAppIds) {
             DashboardMenuAction(R.string.hide_app) { reportEdit(viewModel.toggleAppHidden(id)) }
         } else {
             DashboardMenuAction(R.string.unhide_app) { reportEdit(viewModel.toggleAppHidden(id)) }
