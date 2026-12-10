@@ -3,6 +3,11 @@ package com.stonecode.simplehomescreen.storage
 internal class WorkspaceJsonCodec {
     data class LegacyWidget(val id: Int, val provider: String?)
 
+    companion object {
+        /** The previous release schema, migrated in place to [Workspace.CURRENT_SCHEMA_VERSION]. */
+        const val LEGACY_SCHEMA_VERSION = 1L
+    }
+
     sealed interface DecodeResult {
         data class Current(val workspace: Workspace) : DecodeResult
         data class LegacyV0(val widgets: List<LegacyWidget>) : DecodeResult
@@ -56,13 +61,22 @@ internal class WorkspaceJsonCodec {
         val customCategories = workspace.customCategories.joinToString(",") { category ->
             objectJson("id" to string(category.id), "name" to string(category.name))
         }
+        val dockApps = workspace.dockApps.joinToString(",") { shortcut ->
+            objectJson(
+                "id" to string(shortcut.id),
+                "componentName" to string(shortcut.appId.componentName),
+                "userSerial" to shortcut.appId.userSerial.toString(),
+                "order" to shortcut.order.toString()
+            )
+        }
         return objectJson(
             "schemaVersion" to workspace.schemaVersion.toString(),
             "dashboardItems" to "[$items]",
             "categoryOverrides" to "[$overrides]",
             "categoryWidgets" to "[$categoryWidgets]",
             "dashboardPageNames" to "[$pageNames]",
-            "customCategories" to "[$customCategories]"
+            "customCategories" to "[$customCategories]",
+            "dockApps" to "[$dockApps]"
         )
     }
 
@@ -76,7 +90,9 @@ internal class WorkspaceJsonCodec {
 
         val schema = root.long("schemaVersion")
         if (schema == null) return decodeV0(root)
-        if (schema != Workspace.CURRENT_SCHEMA_VERSION.toLong()) {
+        // v1 is the previous release shape (no dock). It decodes with an empty dock and is
+        // rewritten as v2 on the next save. Anything older or newer is left for diagnosis.
+        if (schema != Workspace.CURRENT_SCHEMA_VERSION.toLong() && schema != LEGACY_SCHEMA_VERSION) {
             return DecodeResult.Unsupported(schema.toInt())
         }
 
@@ -117,6 +133,20 @@ internal class WorkspaceJsonCodec {
             require(customCategories.map { it.id }.distinct().size == customCategories.size) {
                 "Duplicate custom category id"
             }
+            val dockApps = root.array("dockApps")?.values.orEmpty().map { value ->
+                val entry = value.requireObject("dock app")
+                DockShortcut(
+                    id = entry.requireString("id"),
+                    appId = StoredAppId(
+                        componentName = entry.requireString("componentName"),
+                        userSerial = entry.requireLong("userSerial"),
+                    ),
+                    order = entry.requireLong("order").toInt(),
+                )
+            }
+            require(dockApps.map { it.id }.distinct().size == dockApps.size) {
+                "Duplicate dock app id"
+            }
             DecodeResult.Current(
                 Workspace(
                     dashboardItems = items,
@@ -124,6 +154,7 @@ internal class WorkspaceJsonCodec {
                     categoryWidgets = categoryWidgets,
                     dashboardPageNames = pageNames,
                     customCategories = customCategories,
+                    dockApps = dockApps,
                 )
             )
         } catch (error: IllegalArgumentException) {

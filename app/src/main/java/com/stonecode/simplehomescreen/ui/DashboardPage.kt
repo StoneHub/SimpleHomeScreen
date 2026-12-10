@@ -167,6 +167,7 @@ internal fun DashboardPage(
     onRename: (String) -> Unit,
     onAutoSort: (AppSortMode) -> Unit,
     suggestionAction: (AppTile) -> DashboardMenuAction?,
+    dockAction: (AppTile) -> DashboardMenuAction? = { null },
     iconSize: IconSize = IconSize.MEDIUM,
     onIconSize: (IconSize) -> Unit = {},
     onFitRows: (Int) -> Unit = {},
@@ -244,7 +245,7 @@ internal fun DashboardPage(
                                     controller.getAppWidgetInfo(it.appWidgetId)
                                 }
                                 when (item) {
-                                    is DashboardItem.AppShortcut -> DashboardApp(item, state, onRemove, editing)
+                                    is DashboardItem.AppShortcut -> DashboardApp(item, state, onRemove, editing, dockAction)
                                     is DashboardItem.Widget -> DashboardWidget(
                                         item,
                                         controller,
@@ -310,7 +311,11 @@ internal fun DashboardPage(
                                 ) {
                                     if (app != null) {
                                         key(app.key) {
-                                            AppCell(app, dashboardAction = suggestionAction(app))
+                                            AppCell(
+                                                app,
+                                                dashboardAction = suggestionAction(app),
+                                                dockAction = dockAction(app),
+                                            )
                                         }
                                     }
                                 }
@@ -424,7 +429,7 @@ internal fun DashboardPage(
                 LazyColumn(Modifier.heightIn(max = 360.dp)) {
                     items(state.unplacedDashboardItems) { item ->
                         when (item) {
-                            is DashboardItem.AppShortcut -> DashboardApp(item, state, onRemove)
+                            is DashboardItem.AppShortcut -> DashboardApp(item, state, onRemove, dockAction = dockAction)
                             is DashboardItem.Widget -> Box(Modifier.fillMaxWidth().height(120.dp)) {
                                 DashboardWidget(item, controller, controller.getAppWidgetInfo(item.appWidgetId))
                                 RemoveWidgetButton { onRemove(item) }
@@ -446,11 +451,14 @@ private fun DashboardApp(
     state: HomeState,
     onRemove: (DashboardItem) -> Unit,
     editing: Boolean = false,
+    dockAction: (AppTile) -> DashboardMenuAction? = { null },
 ) {
+    val tile = state.appsById[item.appId]
     AppCell(
-        app = state.appsById[item.appId],
+        app = tile,
         fallbackLabel = item.appId.componentName.substringBefore('/'),
         dashboardAction = DashboardMenuAction(R.string.dashboard_remove_app) { onRemove(item) },
+        dockAction = tile?.let(dockAction),
         modifier = if (editing) Modifier.clearAndSetSemantics {} else Modifier,
         interactive = !editing,
     )

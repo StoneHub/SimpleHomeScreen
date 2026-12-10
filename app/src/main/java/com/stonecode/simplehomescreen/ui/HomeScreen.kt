@@ -123,6 +123,7 @@ fun HomeScreen(
         when (status) {
             DashboardEditStatus.SAVED -> Unit
             DashboardEditStatus.FULL -> showMessage(R.string.dashboard_full)
+            DashboardEditStatus.DOCK_FULL -> showMessage(R.string.dock_full)
             DashboardEditStatus.FAILED -> showMessage(R.string.workspace_recovery_required)
         }
     }
@@ -131,6 +132,9 @@ fun HomeScreen(
         (state.dashboardItems + state.unplacedDashboardItems)
             .filterIsInstance<DashboardItem.AppShortcut>()
             .associateBy { it.appId }
+    }
+    val dockedAppIds = remember(state.dockApps) {
+        state.dockApps.mapNotNull { it.appId }.map { it.toStoredAppId() }.toSet()
     }
 
     fun dashboardAction(app: AppTile): DashboardMenuAction? {
@@ -142,6 +146,16 @@ fun HomeScreen(
             DashboardMenuAction(R.string.dashboard_remove_app) {
                 reportEdit(viewModel.onDashboardItemRemoved(shortcut.id))
             }
+        }
+    }
+
+    fun dockAction(app: AppTile): DashboardMenuAction? {
+        val id = app.appId ?: return null
+        val docked = id.toStoredAppId() in dockedAppIds
+        return if (!docked) {
+            DashboardMenuAction(R.string.dock_add) { reportEdit(viewModel.toggleDockApp(id)) }
+        } else {
+            DashboardMenuAction(R.string.dock_remove) { reportEdit(viewModel.toggleDockApp(id)) }
         }
     }
 
@@ -416,6 +430,7 @@ fun HomeScreen(
                             onPageSelected = { pagerState.requestScrollToPage(it) },
                             controller = widgetController,
                             suggestionAction = ::dashboardAction,
+                            dockAction = ::dockAction,
                             onRemove = ::removeDashboardItem,
                             onAddWidget = { startWidgetPicker() },
                             onEdit = viewModel::startDashboardEdit,
@@ -467,6 +482,7 @@ fun HomeScreen(
                             columns = state.columns,
                             controller = widgetController,
                             dashboardAction = ::dashboardAction,
+                            dockAction = ::dockAction,
                             onAddWidget = { startWidgetPicker(category) },
                             onRemoveWidget = { widget ->
                                 val status = viewModel.onCategoryWidgetRemoved(widget.id)
@@ -483,6 +499,16 @@ fun HomeScreen(
                         )
                     }
                     }
+                }
+
+                // Persistent bottom dock: must-have apps, on every page, outside edit mode.
+                if (!editingDashboard && state.dockApps.isNotEmpty()) {
+                    BottomDock(
+                        apps = state.dockApps,
+                        onRemove = { tile ->
+                            tile.appId?.let { reportEdit(viewModel.toggleDockApp(it)) }
+                        },
+                    )
                 }
 
                 if (preferences.navigationLayout == NavigationLayout.MINIMAL) {
@@ -545,7 +571,8 @@ fun HomeScreen(
                 }
             }),
             onAddWidget = { startWidgetPicker() },
-            dashboardAction = ::dashboardAction
+            dashboardAction = ::dashboardAction,
+            dockAction = ::dockAction
         )
     }
     }

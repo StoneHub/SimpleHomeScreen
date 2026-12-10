@@ -67,6 +67,16 @@ data class CustomCategory(
     val name: String
 )
 
+/**
+ * One pinned app in the persistent bottom dock, keyed by the same stable identity as a
+ * dashboard shortcut and ordered by [order]. The dock stays on every home page.
+ */
+data class DockShortcut(
+    val id: String,
+    val appId: StoredAppId,
+    val order: Int
+)
+
 internal const val CUSTOM_CATEGORY_PREFIX = "custom:"
 
 data class Workspace(
@@ -76,7 +86,12 @@ data class Workspace(
     val categoryWidgets: List<CategoryWidget> = emptyList(),
     /** User-chosen dashboard page names, keyed by page index. Unnamed pages are absent. */
     val dashboardPageNames: Map<Int, String> = emptyMap(),
-    val customCategories: List<CustomCategory> = emptyList()
+    val customCategories: List<CustomCategory> = emptyList(),
+    /**
+     * Apps pinned to the persistent bottom dock, in display order. Empty means the dock is off;
+     * the UI shows nothing until the user pins at least one app.
+     */
+    val dockApps: List<DockShortcut> = emptyList()
 ) {
     init {
         require(schemaVersion == CURRENT_SCHEMA_VERSION) {
@@ -98,7 +113,7 @@ data class Workspace(
     }
 
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 1
+        const val CURRENT_SCHEMA_VERSION = 2
     }
 }
 
