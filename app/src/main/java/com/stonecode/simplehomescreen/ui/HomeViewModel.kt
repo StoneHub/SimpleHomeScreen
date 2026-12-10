@@ -188,8 +188,10 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         enqueueRefresh()
     }
 
-    internal fun onAppPinned(appId: AppId): DashboardEditStatus =
-        editDashboard(dashboard(_state.value.columns).pin(workspace.dashboardItems, appId))
+    internal fun onAppPinned(appId: AppId): DashboardEditStatus {
+        if (isAppHidden(appId)) return DashboardEditStatus.FAILED
+        return editDashboard(dashboard(_state.value.columns).pin(workspace.dashboardItems, appId))
+    }
 
     internal fun onWidgetPlaced(id: Int, provider: String, span: GridSpan): DashboardEditStatus {
         if (workspace.dashboardItems.filterIsInstance<DashboardItem.Widget>().any { it.appWidgetId == id }) {
@@ -268,12 +270,13 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
      * drawer and its category page either way.
      */
     internal fun toggleAppHidden(appId: AppId): DashboardEditStatus {
+        val key = encodeHiddenAppKey(appId.toStoredAppId())
         val coordinator = HiddenAppCoordinator(
-            isHidden = { key -> key in _state.value.hiddenAppIds },
+            isHidden = { hiddenKey -> hiddenKey in _state.value.hiddenAppIds },
             setHidden = { storedId, hide -> preferencesStore.setAppHidden(storedId, hide) },
-            findPin = { storedId ->
+            findPin = { _ ->
                 workspace.dashboardItems.filterIsInstance<DashboardItem.AppShortcut>()
-                    .firstOrNull { it.appId == storedId }
+                    .firstOrNull { encodeHiddenAppKey(it.appId) == key }
             },
             // Remove the pin through the placement engine and only treat it as done once that save
             // succeeds. The pin lives in the workspace file and the hide flag in preferences, so
@@ -285,17 +288,11 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                 ) != DashboardEditStatus.FAILED
             },
         )
-        val key = encodeHiddenAppKey(appId.toStoredAppId())
         when (coordinator.toggle(appId, key)) {
             HiddenAppCoordinator.Result.PIN_REMOVAL_FAILED -> return DashboardEditStatus.FAILED
             HiddenAppCoordinator.Result.TOGGLED -> Unit
         }
-        _state.update {
-            it.copy(
-                hiddenAppIds = if (key in _state.value.hiddenAppIds) it.hiddenAppIds + key
-                else it.hiddenAppIds - key
-            )
-        }
+        _state.update { it.copy(hiddenAppIds = preferencesStore.preferences.value.hiddenAppIds) }
         // Re-run suggestions so a shown app can requalify and a hidden one drops out.
         updateSuggestions()
         return DashboardEditStatus.SAVED

@@ -56,6 +56,14 @@ class PreferencesLogicTest {
     }
 
     @Test
+    fun legacyComponentLevelHiddenKeysMigrateToPackageProfileKeys() {
+        val migrated = migrateHiddenAppIds(
+            setOf("0:com.sec.knox.folder/.FolderActivity", "10:com.example.app")
+        )
+        assertEquals(setOf("0:com.sec.knox.folder", "10:com.example.app"), migrated)
+    }
+
+    @Test
     fun suggestionSlotsRoundTripWithGaps() {
         val slots = listOf(StoredAppId("com.a/.Main", 0), null, StoredAppId("com.b/com.b.Home", 10), null)
         assertEquals(slots, decodeSuggestionSlots(encodeSuggestionSlots(slots)))

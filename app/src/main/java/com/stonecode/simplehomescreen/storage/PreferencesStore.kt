@@ -152,7 +152,7 @@ class PreferencesStore(context: Context) {
         gridColumns = prefs.getInt(KEY_GRID_COLUMNS, DEFAULT_GRID_COLUMNS)
             .coerceIn(MIN_GRID_COLUMNS, MAX_GRID_COLUMNS),
         hiddenCategoryIds = migrateHiddenCategoryIds(rawHiddenCategoryIds()),
-        hiddenAppIds = rawHiddenAppIds(),
+        hiddenAppIds = migrateHiddenAppIds(rawHiddenAppIds()),
         navigationLayout = parseNavigationLayout(prefs.getString(KEY_NAVIGATION_LAYOUT, null)),
         usagePromptDismissed = prefs.getBoolean(KEY_USAGE_PROMPT_DISMISSED, false),
         onboardingCompleted = prefs.getBoolean(KEY_ONBOARDING_COMPLETED, false),
@@ -187,6 +187,10 @@ private val legacyCategoryIds = mapOf(
 
 internal fun migrateHiddenCategoryIds(saved: Set<String>): Set<String> =
     saved.mapTo(mutableSetOf()) { legacyCategoryIds[it]?.value ?: it }
+
+/** Normalizes any legacy component-level hidden keys (`0:pkg/activity`) to package-profile keys (`0:pkg`). */
+internal fun migrateHiddenAppIds(saved: Set<String>): Set<String> =
+    saved.mapTo(mutableSetOf()) { it.substringBefore('/') }
 
 /** One slot per line as `userSerial:componentName`; an empty line is a gap. */
 internal fun encodeSuggestionSlots(slots: List<StoredAppId?>): String =

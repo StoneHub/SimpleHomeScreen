@@ -141,14 +141,8 @@ fun HomeScreen(
     fun dashboardAction(app: AppTile): DashboardMenuAction? {
         val id = app.appId ?: return null
         val storedId = id.toStoredAppId()
-        // A hidden app has no dashboard pin (hiding removes it), so the menu should offer to show
-        // it rather than to pin it. Read the reactive hidden set so the menu tracks the latest
-        // choice instead of a stale one-shot query.
-        if (encodeHiddenAppKey(storedId) in state.hiddenAppIds) {
-            return DashboardMenuAction(R.string.unhide_app) {
-                reportEdit(viewModel.toggleAppHidden(id))
-            }
-        }
+        // A hidden app cannot be pinned to the dashboard; hideAction already offers "Show on dashboard".
+        if (encodeHiddenAppKey(storedId) in state.hiddenAppIds) return null
         val shortcut = pinnedApps[storedId]
         return if (shortcut == null) {
             DashboardMenuAction(R.string.dashboard_add_app) { reportEdit(viewModel.onAppPinned(id)) }
@@ -161,14 +155,11 @@ fun HomeScreen(
 
     fun dockAction(app: AppTile): DashboardMenuAction? {
         val id = app.appId ?: return null
-        // The dock is hidden-aware too: hiding an app drops it from the dashboard, and re-pinning a
-        // hidden app to the dock would silently resurface it. Offer to show it instead.
-        if (encodeHiddenAppKey(id.toStoredAppId()) in state.hiddenAppIds) {
-            return DashboardMenuAction(R.string.unhide_app) {
-                reportEdit(viewModel.toggleAppHidden(id))
-            }
-        }
-        val docked = id.toStoredAppId() in dockedAppIds
+        val storedId = id.toStoredAppId()
+        val docked = storedId in dockedAppIds
+        // Do not offer to dock a hidden app (and don't duplicate hideAction's "Show on dashboard");
+        // still allow removing an app that was already docked before it was hidden.
+        if (encodeHiddenAppKey(storedId) in state.hiddenAppIds && !docked) return null
         return if (!docked) {
             DashboardMenuAction(R.string.dock_add) { reportEdit(viewModel.toggleDockApp(id)) }
         } else {
