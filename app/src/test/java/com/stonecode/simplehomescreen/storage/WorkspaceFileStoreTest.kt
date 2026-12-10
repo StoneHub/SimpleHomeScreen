@@ -72,6 +72,20 @@ class WorkspaceFileStoreTest {
     }
 
     @Test
+    fun saveReportsFailureWhenTheWriteCannotLand() {
+        // Force the atomic write to fail by making the target path a directory, so the move onto it
+        // cannot succeed. The store must report the failure rather than throw, and leave no temp file.
+        val blocked = File(directory, WorkspaceFileStore.FILE_NAME)
+        assertTrue(blocked.mkdir())
+        val result = WorkspaceFileStore(blocked).save(
+            Workspace(dashboardItems = emptyList(), dockApps = emptyList())
+        )
+
+        assertTrue(result is WorkspaceSaveResult.Failed)
+        assertFalse(File(directory, ".${WorkspaceFileStore.FILE_NAME}.tmp").exists())
+    }
+
+    @Test
     fun v0WidgetOnlyFileMigratesAndKeepsOriginalBackup() {
         val legacy = """
             {"widgets":[

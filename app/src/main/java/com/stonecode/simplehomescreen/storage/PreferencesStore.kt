@@ -23,11 +23,15 @@ enum class IconSize(val storageKey: String) {
 data class LauncherPreferences(
     val gridColumns: Int = PreferencesStore.DEFAULT_GRID_COLUMNS,
     val hiddenCategoryIds: Set<String> = emptySet(),
+    val hiddenAppIds: Set<String> = emptySet(),
     val navigationLayout: NavigationLayout = NavigationLayout.CATEGORY_STRIP,
     val usagePromptDismissed: Boolean = false,
     val onboardingCompleted: Boolean = false,
 ) {
     fun isCategoryVisible(categoryId: CategoryId): Boolean = categoryId.value !in hiddenCategoryIds
+
+    /** True when the app is hidden from the dashboard. Keyed by package profile. */
+    fun isAppHidden(appId: StoredAppId): Boolean = encodeHiddenAppKey(appId) in hiddenAppIds
 }
 
 class PreferencesStore(context: Context) {
@@ -122,6 +126,25 @@ class PreferencesStore(context: Context) {
         _preferences.value = _preferences.value.copy(hiddenCategoryIds = updated)
     }
 
+    /**
+     * Hides an app from the dashboard suggestions and pins. The app stays in the All Apps drawer
+     * and its category page, so hiding never removes access to it. Keyed by package profile
+     * (package and user profile), so hiding one activity of a multi-component package hides the
+     * whole package, matching how suggestions and pins identify an app.
+     */
+    fun isAppHidden(appId: StoredAppId): Boolean = _preferences.value.isAppHidden(appId)
+
+    fun setAppHidden(appId: StoredAppId, hidden: Boolean) {
+        val key = encodeHiddenAppKey(appId)
+        val updated = if (hidden) {
+            _preferences.value.hiddenAppIds + key
+        } else {
+            _preferences.value.hiddenAppIds - key
+        }
+        prefs.edit().putStringSet(KEY_HIDDEN_APPS, updated).apply()
+        _preferences.value = _preferences.value.copy(hiddenAppIds = updated)
+    }
+
     private fun rawHiddenCategoryIds(): Set<String> =
         prefs.getStringSet(KEY_HIDDEN_CATEGORIES, emptySet())?.toSet().orEmpty()
 
@@ -129,14 +152,19 @@ class PreferencesStore(context: Context) {
         gridColumns = prefs.getInt(KEY_GRID_COLUMNS, DEFAULT_GRID_COLUMNS)
             .coerceIn(MIN_GRID_COLUMNS, MAX_GRID_COLUMNS),
         hiddenCategoryIds = migrateHiddenCategoryIds(rawHiddenCategoryIds()),
+        hiddenAppIds = migrateHiddenAppIds(rawHiddenAppIds()),
         navigationLayout = parseNavigationLayout(prefs.getString(KEY_NAVIGATION_LAYOUT, null)),
         usagePromptDismissed = prefs.getBoolean(KEY_USAGE_PROMPT_DISMISSED, false),
         onboardingCompleted = prefs.getBoolean(KEY_ONBOARDING_COMPLETED, false),
     )
 
+    private fun rawHiddenAppIds(): Set<String> =
+        prefs.getStringSet(KEY_HIDDEN_APPS, emptySet())?.toSet().orEmpty()
+
     companion object {
         private const val KEY_GRID_COLUMNS = "grid_columns"
         private const val KEY_HIDDEN_CATEGORIES = "hidden_categories"
+        private const val KEY_HIDDEN_APPS = "hidden_apps"
         private const val KEY_NAVIGATION_LAYOUT = "navigation_layout"
         private const val KEY_USAGE_PROMPT_DISMISSED = "usage_prompt_dismissed"
         private const val KEY_ONBOARDING_COMPLETED = "onboarding_completed"
@@ -160,9 +188,25 @@ private val legacyCategoryIds = mapOf(
 internal fun migrateHiddenCategoryIds(saved: Set<String>): Set<String> =
     saved.mapTo(mutableSetOf()) { legacyCategoryIds[it]?.value ?: it }
 
+/** Normalizes any legacy component-level hidden keys (`0:pkg/activity`) to package-profile keys (`0:pkg`). */
+internal fun migrateHiddenAppIds(saved: Set<String>): Set<String> =
+    saved.mapTo(mutableSetOf()) { it.substringBefore('/') }
+
 /** One slot per line as `userSerial:componentName`; an empty line is a gap. */
 internal fun encodeSuggestionSlots(slots: List<StoredAppId?>): String =
     slots.joinToString("\n") { slot -> slot?.let { "${it.userSerial}:${it.componentName}" }.orEmpty() }
+
+/** Stable key for a hidden app, matching the suggestion-slot identity format. */
+internal fun encodeAppId(appId: StoredAppId): String = "${appId.userSerial}:${appId.componentName}"
+
+/**
+ * Key for hiding an app, matching the package-profile identity the suggestions engine and the
+ * dashboard use (package plus user profile, ignoring the component). Hiding one activity of a
+ * multi-component package therefore hides the whole package, and the choice survives an app whose
+ * launcher activity changes between releases.
+ */
+internal fun encodeHiddenAppKey(appId: StoredAppId): String =
+    "${appId.userSerial}:${appId.componentName.substringBefore('/')}"
 
 internal fun decodeSuggestionSlots(raw: String?): List<StoredAppId?> {
     if (raw.isNullOrEmpty()) return emptyList()
