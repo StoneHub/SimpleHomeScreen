@@ -245,7 +245,7 @@ private fun FittedLabel(text: String, style: TextStyle) {
     )
 }
 
-private const val MIN_LABEL_SCALE = 0.76f
+private const val MIN_LABEL_SCALE = 0.70f
 
 private val AppCellPadding = 4.dp
 
