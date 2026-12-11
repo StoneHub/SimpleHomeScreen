@@ -2,8 +2,6 @@ package com.stonecode.simplehomescreen.ui
 
 import android.appwidget.AppWidgetManager
 import android.os.Bundle
-import android.view.WindowManager
-import kotlin.math.roundToInt
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
@@ -40,10 +38,9 @@ class HomeActivity : ComponentActivity() {
             }
         })
 
-        window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-        window.attributes = window.attributes.apply {
-            blurBehindRadius = (24 * resources.displayMetrics.density).roundToInt()
-        }
+        // v0.3.0: removed the leftover global FLAG_BLUR_BEHIND window blur. The
+        // PolarizedAcrylicBackdrop already provides soft scrims and keeps the live
+        // wallpaper clear; the window-wide blur smeared it into grey fog.
         enableEdgeToEdge()
         setContent {
             SimpleHomeTheme {
@@ -69,7 +66,10 @@ class HomeActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        viewModel.onUsageAccessChanged()
+        // v0.3.0: a lightweight usage-only refresh on resume instead of a full
+        // package + 30-day rescan. Rankings/suggestions stay fresh without the
+        // cold-start cost; the full refresh is driven by cold start + package changes.
+        viewModel.onUsageAccessChanged(usageOnly = true)
         viewModel.onPreferencesChanged()
     }
 

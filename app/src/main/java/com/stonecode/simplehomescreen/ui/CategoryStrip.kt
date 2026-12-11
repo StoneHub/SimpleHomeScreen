@@ -1,7 +1,11 @@
 package com.stonecode.simplehomescreen.ui
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
@@ -19,19 +23,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Chat
-import androidx.compose.material.icons.rounded.Apps
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Devices
-import androidx.compose.material.icons.rounded.MonitorHeart
-import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material.icons.rounded.Build
-import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.PlayCircle
-import androidx.compose.material.icons.rounded.SpaceDashboard
-import androidx.compose.material.icons.rounded.SportsEsports
-import androidx.compose.material.icons.rounded.Work
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -50,21 +43,22 @@ import com.stonecode.simplehomescreen.domain.CategoryId
 internal data class StripEntry(val title: String, val icon: ImageVector)
 
 internal fun categoryIcon(id: CategoryId): ImageVector = when (id.value) {
-    "games" -> Icons.Rounded.SportsEsports
-    "work_finance" -> Icons.Rounded.Work
-    "communication" -> Icons.AutoMirrored.Rounded.Chat
-    "media" -> Icons.Rounded.PlayCircle
-    "shopping_food" -> Icons.Rounded.ShoppingCart
-    "smart_home" -> Icons.Rounded.Devices
-    "ai" -> Icons.Rounded.AutoAwesome
-    "health" -> Icons.Rounded.MonitorHeart
+    "games" -> SportsEsportsIcon
+    "work_finance" -> WorkIcon
+    "finance" -> AttachMoneyIcon
+    "communication" -> ChatIcon
+    "media" -> PlayCircleIcon
+    "shopping_food" -> ShoppingCartIcon
+    "smart_home" -> DevicesIcon
+    "ai" -> AutoAwesomeIcon
+    "health" -> MonitorHeartIcon
     "tools" -> Icons.Rounded.Build
     "personal_apps" -> Icons.Rounded.Person
-    "other" -> Icons.Rounded.Apps
-    else -> Icons.Rounded.Category
+    "other" -> AppsIcon
+    else -> CategoryIcon
 }
 
-internal val DashboardStripIcon: ImageVector get() = Icons.Rounded.SpaceDashboard
+internal val DashboardStripIcon: ImageVector get() = SpaceDashboardIcon
 
 /**
  * Floating pill bar with one shortcut per page group. The selected entry expands
@@ -128,23 +122,39 @@ private fun StripItem(entry: StripEntry, selected: Boolean, enabled: Boolean, on
         tween(220),
         label = "stripContent",
     )
+    // v0.3.0: unselected tabs are compact icon-only capsules; only the active tab
+    // expands to show its label, so 6-7 categories stay visible without scrolling.
     Row(
         modifier = Modifier
             .height(48.dp)
+            .animateContentSize(tween(220))
             .clip(RoundedCornerShape(24.dp))
             .background(container)
             .selectable(selected = selected, enabled = enabled, role = Role.Tab, onClick = onClick)
-            .padding(horizontal = 14.dp),
+            .padding(horizontal = if (selected) 14.dp else 13.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(entry.icon, contentDescription = null, tint = content, modifier = Modifier.size(20.dp))
-        Spacer(Modifier.width(8.dp))
-        Text(
-            text = entry.title,
-            color = content,
-            style = MaterialTheme.typography.labelLarge,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+        Icon(
+            entry.icon,
+            contentDescription = if (selected) null else entry.title,
+            tint = content,
+            modifier = Modifier.size(20.dp),
         )
+        AnimatedVisibility(
+            visible = selected,
+            enter = expandHorizontally(tween(220)),
+            exit = shrinkHorizontally(tween(180)),
+        ) {
+            Row {
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = entry.title,
+                    color = content,
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
     }
 }

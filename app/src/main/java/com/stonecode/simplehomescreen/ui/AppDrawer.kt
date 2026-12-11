@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -36,6 +37,7 @@ val EmptyBitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888).asImageBitm
 internal fun AppDrawer(
     visible: Boolean,
     apps: List<AppTile>,
+    suggestions: List<AppTile> = emptyList(),
     searchQuery: String,
     searchResults: List<AppTile>,
     onDismiss: () -> Unit,
@@ -142,6 +144,7 @@ internal fun AppDrawer(
                 // Grouped app list with sections
                 AppListWithSections(
                     apps = displayApps,
+                    suggestions = if (searchQuery.isBlank()) suggestions else emptyList(),
                     dashboardAction = dashboardAction,
                     dockAction = dockAction,
                     hideAction = hideAction,
@@ -226,11 +229,13 @@ private fun AppListWithSections(
     showSections: Boolean,
     onAppClick: (AppTile) -> Unit,
     modifier: Modifier = Modifier,
+    suggestions: List<AppTile> = emptyList(),
     dashboardAction: (AppTile) -> DashboardMenuAction? = { null },
     dockAction: (AppTile) -> DashboardMenuAction? = { null },
     hideAction: (AppTile) -> DashboardMenuAction? = { null },
 ) {
     val orderedApps = if (showSections) apps.sortedBy { it.label.lowercase() } else apps
+    val showSuggestions = suggestions.isNotEmpty()
     LazyVerticalGrid(
         columns = GridCells.Adaptive(88.dp),
         modifier = modifier,
@@ -238,6 +243,33 @@ private fun AppListWithSections(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        if (showSuggestions) {
+            item(span = { GridItemSpan(maxLineSpan) }, key = "suggestions_header") {
+                Text(
+                    text = stringResource(R.string.drawer_suggestions),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 4.dp, top = 4.dp, bottom = 2.dp),
+                )
+            }
+            gridItems(
+                items = suggestions,
+                key = { "suggestion_${it.key}" }
+            ) { app ->
+                DrawerAppItem(
+                    app = app,
+                    dashboardAction = dashboardAction(app),
+                    dockAction = dockAction(app),
+                    hideAction = hideAction(app),
+                    onClick = { onAppClick(app) }
+                )
+            }
+            item(span = { GridItemSpan(maxLineSpan) }, key = "suggestions_divider") {
+                Spacer(modifier = Modifier.height(4.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Spacer(modifier = Modifier.height(4.dp))
+            }
+        }
         gridItems(
             items = orderedApps,
             key = { it.key }

@@ -67,10 +67,10 @@ class LauncherCategoryRulesTest {
     @Test
     fun appsFromAGalaxyPhoneLandOutsideOther() {
         val examples = mapOf(
-            "com.wf.wellsfargomobile" to DefaultCategories.WorkAndFinance,
-            "com.konylabs.capitalone" to DefaultCategories.WorkAndFinance,
-            "com.citi.citimobile" to DefaultCategories.WorkAndFinance,
-            "com.squareup.cash" to DefaultCategories.WorkAndFinance,
+            "com.wf.wellsfargomobile" to DefaultCategories.Finance,
+            "com.konylabs.capitalone" to DefaultCategories.Finance,
+            "com.citi.citimobile" to DefaultCategories.Finance,
+            "com.squareup.cash" to DefaultCategories.Finance,
             "com.sec.android.app.clockpackage" to DefaultCategories.Tools,
             "com.sec.android.app.popupcalculator" to DefaultCategories.Tools,
             "com.samsung.android.app.contacts" to DefaultCategories.Tools,
@@ -101,7 +101,7 @@ class LauncherCategoryRulesTest {
             engine.categorize(packageName, label = label).categoryId
 
         assertEquals(DefaultCategories.ShoppingAndFood.id, category("com.example.pp", "Pizza Planet"))
-        assertEquals(DefaultCategories.WorkAndFinance.id, category("org.firstlocalbank.client", "First Local"))
+        assertEquals(DefaultCategories.Finance.id, category("org.firstlocalbank.client", "First Local"))
         assertEquals(DefaultCategories.SmartHome.id, category("com.example.lamp", "Porch Lights"))
         assertEquals(DefaultCategories.Health.id, category("com.example.steps", "Daily Fitness"))
         assertEquals(DefaultCategories.Other.id, category("com.flightaware.android.liveFlightTracker", "FlightAware"))
