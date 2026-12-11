@@ -19,9 +19,16 @@ android {
         vectorDrawables.useSupportLibrary = true
     }
 
+    // v0.3.0: the launcher is English-only; keep dependency locales out of the APK.
+    androidResources {
+        localeFilters += listOf("en")
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
+            // v0.3.0: strip unused resources on top of R8 shrinking.
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
