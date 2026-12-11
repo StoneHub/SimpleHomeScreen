@@ -63,6 +63,9 @@ dependencies {
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.foundation)
     implementation(libs.androidx.compose.material3)
+    // v0.3.0: official Material Symbols icons. R8 tree-shakes the ~2k unused icons
+    // out of the release APK (see release buildType), so this does not bloat the shipped size.
+    implementation(libs.androidx.compose.material.icons.extended)
     implementation(libs.androidx.material)
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.compose.runtime)

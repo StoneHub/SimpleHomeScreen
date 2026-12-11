@@ -23,8 +23,20 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AttachMoney
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.rounded.Category
+import androidx.compose.material.icons.automirrored.rounded.Chat
+import androidx.compose.material.icons.rounded.Devices
+import androidx.compose.material.icons.rounded.MonitorHeart
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.PlayCircle
+import androidx.compose.material.icons.rounded.ShoppingBasket
+import androidx.compose.material.icons.rounded.Sort
+import androidx.compose.material.icons.rounded.SpaceDashboard
+import androidx.compose.material.icons.rounded.SportsEsports
+import androidx.compose.material.icons.rounded.Work
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -43,22 +55,22 @@ import com.stonecode.simplehomescreen.domain.CategoryId
 internal data class StripEntry(val title: String, val icon: ImageVector)
 
 internal fun categoryIcon(id: CategoryId): ImageVector = when (id.value) {
-    "games" -> SportsEsportsIcon
-    "work_finance" -> WorkIcon
-    "finance" -> AttachMoneyIcon
-    "communication" -> ChatIcon
-    "media" -> PlayCircleIcon
-    "shopping_food" -> ShoppingCartIcon
-    "smart_home" -> DevicesIcon
-    "ai" -> AutoAwesomeIcon
-    "health" -> MonitorHeartIcon
+    "games" -> Icons.Rounded.SportsEsports
+    "work_finance" -> Icons.Rounded.Work
+    "finance" -> Icons.Rounded.AttachMoney
+    "communication" -> Icons.AutoMirrored.Rounded.Chat
+    "media" -> Icons.Rounded.PlayCircle
+    "shopping_food" -> Icons.Rounded.ShoppingBasket
+    "smart_home" -> Icons.Rounded.Devices
+    "ai" -> Icons.Rounded.AutoAwesome
+    "health" -> Icons.Rounded.MonitorHeart
     "tools" -> Icons.Rounded.Build
     "personal_apps" -> Icons.Rounded.Person
-    "other" -> AppsIcon
-    else -> CategoryIcon
+    "other" -> Icons.Rounded.Category
+    else -> Icons.Rounded.Category
 }
 
-internal val DashboardStripIcon: ImageVector get() = SpaceDashboardIcon
+internal val DashboardStripIcon: ImageVector get() = Icons.Rounded.SpaceDashboard
 
 /**
  * Floating pill bar with one shortcut per page group. The selected entry expands

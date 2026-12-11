@@ -82,6 +82,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.KeyboardActions
 import kotlin.math.roundToInt
@@ -349,7 +350,7 @@ internal fun DashboardPage(
                     }
                     Box {
                         IconButton(onClick = { sortMenu = true }) {
-                            Icon(SortIcon, stringResource(R.string.dashboard_auto_sort))
+                            Icon(Icons.AutoMirrored.Rounded.Sort, stringResource(R.string.dashboard_auto_sort))
                         }
                         GlassDropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
                             Text(

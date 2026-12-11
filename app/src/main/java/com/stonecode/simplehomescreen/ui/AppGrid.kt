@@ -19,6 +19,8 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -118,7 +120,7 @@ internal fun AppCell(
             if (app != null) {
                 Image(bitmap = app.icon, contentDescription = label, modifier = iconModifier)
             } else {
-                Icon(AppsIcon, contentDescription = null, modifier = iconModifier)
+                Icon(Icons.Rounded.Category, contentDescription = null, modifier = iconModifier)
             }
             FittedLabel(label, MaterialTheme.typography.labelSmall.copy(shadow = LocalWallpaperShadow.current))
         }

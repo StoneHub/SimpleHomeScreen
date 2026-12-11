@@ -11,6 +11,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.OpenInFull
+import androidx.compose.material.icons.rounded.OpenWith
+import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -206,7 +211,7 @@ internal fun BoxScope.DashboardEditHandles(
             },
     ) {
         Icon(
-            OpenWithIcon,
+            Icons.Rounded.OpenWith,
             contentDescription = null,
             modifier = Modifier.align(Alignment.TopStart).padding(4.dp).size(18.dp)
                 .background(MaterialTheme.colorScheme.surfaceContainer, CircleShape),
@@ -214,9 +219,9 @@ internal fun BoxScope.DashboardEditHandles(
     }
     if (horizontal || vertical) {
         val icon = when {
-            horizontal && vertical -> OpenInFullIcon
-            horizontal -> SwapHorizIcon
-            else -> SwapVertIcon
+            horizontal && vertical -> Icons.Rounded.OpenInFull
+            horizontal -> Icons.Rounded.SwapHoriz
+            else -> Icons.Rounded.SwapVert
         }
         Box(
             modifier = Modifier.align(Alignment.BottomEnd).size(32.dp)
