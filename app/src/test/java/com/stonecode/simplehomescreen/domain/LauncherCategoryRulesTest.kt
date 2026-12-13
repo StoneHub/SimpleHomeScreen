@@ -12,7 +12,7 @@ class LauncherCategoryRulesTest {
 
     @Test
     fun driveIsNotMistakenForTheDocsEditor() {
-        // Drive declares itself a productivity app, which would otherwise mean Work & Finance.
+        // Drive declares itself a productivity app, which would otherwise mean Work.
         assertEquals(
             DefaultCategories.Tools.id,
             engine.categorize("com.google.android.apps.docs", AppMetadataCategory.PRODUCTIVITY).categoryId,
