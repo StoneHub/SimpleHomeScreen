@@ -2,11 +2,12 @@ package com.stonecode.simplehomescreen.ui
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -43,6 +45,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -51,6 +56,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.stonecode.simplehomescreen.domain.CategoryId
+import kotlinx.coroutines.launch
 
 internal data class StripEntry(val title: String, val icon: ImageVector)
 
@@ -85,6 +91,8 @@ internal fun CategoryStrip(
     modifier: Modifier = Modifier,
 ) {
     val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    // A tab that is scrolled out of the strip is not composed, so bring it in by index.
     LaunchedEffect(selected) {
         if (selected in entries.indices) {
             val visible = listState.layoutInfo.visibleItemsInfo
@@ -110,14 +118,40 @@ internal fun CategoryStrip(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             itemsIndexed(entries, key = { index, entry -> "$index:${entry.title}" }) { index, entry ->
-                StripItem(entry, index == selected, enabled) { onSelect(index) }
+                StripItem(
+                    entry = entry,
+                    selected = index == selected,
+                    enabled = enabled,
+                    // The tab reaches its full width only once its label has expanded. A tab
+                    // near the edge of the strip can end up partly outside it by then.
+                    onLabelShown = { scope.launch { listState.reveal(index) } },
+                    onClick = { onSelect(index) },
+                )
             }
         }
     }
 }
 
+/** Scrolls just far enough that the whole of item [index] sits inside the content padding. */
+private suspend fun LazyListState.reveal(index: Int) {
+    val info = layoutInfo
+    val item = info.visibleItemsInfo.firstOrNull { it.index == index } ?: return
+    val overflow = item.offset + item.size - (info.viewportEndOffset - info.afterContentPadding)
+    when {
+        item.offset < 0 -> animateScrollBy(item.offset.toFloat())
+        // Never scroll the start of the tab out to show its end.
+        overflow > 0 -> animateScrollBy(minOf(overflow, item.offset).toFloat())
+    }
+}
+
 @Composable
-private fun StripItem(entry: StripEntry, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
+private fun StripItem(
+    entry: StripEntry,
+    selected: Boolean,
+    enabled: Boolean,
+    onLabelShown: () -> Unit,
+    onClick: () -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
     val highlight = Glass.highlight()
     val container by animateColorAsState(
@@ -134,12 +168,18 @@ private fun StripItem(entry: StripEntry, selected: Boolean, enabled: Boolean, on
         tween(220),
         label = "stripContent",
     )
+    val label = remember { MutableTransitionState(selected) }
+    label.targetState = selected
+    val labelShown by rememberUpdatedState(onLabelShown)
+    LaunchedEffect(label.isIdle, label.currentState) {
+        if (label.isIdle && label.currentState) labelShown()
+    }
     // v0.3.0: unselected tabs are compact icon-only capsules; only the active tab
     // expands to show its label, so 6-7 categories stay visible without scrolling.
+    // The label's own expand and shrink is the only size animation: the capsule follows it.
     Row(
         modifier = Modifier
             .height(48.dp)
-            .animateContentSize(tween(220))
             .clip(RoundedCornerShape(24.dp))
             .background(container)
             .selectable(selected = selected, enabled = enabled, role = Role.Tab, onClick = onClick)
@@ -153,7 +193,7 @@ private fun StripItem(entry: StripEntry, selected: Boolean, enabled: Boolean, on
             modifier = Modifier.size(20.dp),
         )
         AnimatedVisibility(
-            visible = selected,
+            visibleState = label,
             enter = expandHorizontally(tween(220)),
             exit = shrinkHorizontally(tween(180)),
         ) {
