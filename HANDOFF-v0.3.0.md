@@ -4,6 +4,20 @@
 > It records what is *verified done* vs. *claimed but unverified*, and the exact
 > next steps. Do not trust the "done" list below without re-running the checks it names.
 
+## Update 2026-12-12: the list below is done on branch `feat/v0.3.0`
+
+Everything under "Remaining work", the test harness and ship checklist steps 1 to 4 are done on
+`feat/v0.3.0` (one commit per item). The sections below are kept as the record of what was asked.
+What is left is step 5 (tag `v0.3.0`) and step 6 (F-Droid), both after the PR merges.
+
+- Swipe-up now works from anywhere on the home screen, not only the dock; see the comment on
+  `DrawerSwipe` in `ui/DrawerSwipe.kt` for how and why. A swipe that starts on the system
+  gesture bar at the very bottom edge belongs to the system and never reaches the app.
+- Instrumented tests: `ANDROID_SERIAL=<emulator serial> ./gradlew connectedDebugAndroidTest`
+  (27 tests, passing on `sh_test`). Set `ANDROID_SERIAL` so they never install on a phone.
+  CI does not compile or run them.
+- Not checked on a physical Fold; the dock was checked on an emulator at Fold screen sizes.
+
 ## Current git state (branch `master`, repo `StoneHub/SimpleHomeScreen`)
 
 Unpushed commits, newest first:
