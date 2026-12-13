@@ -148,7 +148,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private val iconColors = mutableMapOf<String, IconColor?>()
     private var refreshJob: Job? = null
     private var suggestionExpiryJob: Job? = null
-    /** v0.3.0: timestamp of the last resume-driven usage refresh, for debouncing. */
+    /** v0.3.0: when a refresh was last asked for, whatever asked; debounces the resume refresh. */
     private var lastUsageRefreshAt: Long = 0L
     private var suggestionUsage: List<AppUsage> = emptyList()
     /** Which app is in each suggestion slot, kept across launches so suggestions don't reshuffle. */
@@ -184,6 +184,9 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     fun onUsageAccessChanged(usageOnly: Boolean = false) {
         val hasAccess = usageStats.hasAccess()
+        // Coming back from Settings with access just granted: usage has never been read, so
+        // this refresh must not wait out the debounce.
+        val justGranted = hasAccess && _state.value.showUsageAccessPrompt
         _state.update { it.copy(showUsageAccessPrompt = !hasAccess) }
         if (!hasAccess) {
             suggestionUsage = emptyList()
@@ -195,7 +198,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         // Debounce it so returning home repeatedly does not trigger a 30-day
         // UsageEvents rescan storm. The full refresh is driven by cold start and
         // LauncherApps package callbacks; resumes only re-rank within this window.
-        if (usageOnly) {
+        if (usageOnly && !justGranted) {
             refreshUsageOnly()
         } else {
             enqueueRefresh()
@@ -211,7 +214,6 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private fun refreshUsageOnly() {
         val now = System.currentTimeMillis()
         if (now - lastUsageRefreshAt < USAGE_REFRESH_MIN_INTERVAL_MS) return
-        lastUsageRefreshAt = now
         enqueueRefresh()
     }
 
@@ -576,6 +578,9 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun enqueueRefresh() {
+        // Every refresh reads usage, so each one restarts the resume debounce. Without this the
+        // first onResume after a cold start ran a second full refresh behind the one from init.
+        lastUsageRefreshAt = System.currentTimeMillis()
         if (refreshJob?.isActive == true) {
             refreshRequested = true
             return
