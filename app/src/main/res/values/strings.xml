@@ -60,6 +60,7 @@
     <string name="search_no_results">No apps found</string>
     <string name="search_results_count">%d apps</string>
     <string name="drawer_all_apps">All Apps</string>
+    <string name="drawer_suggestions">Suggestions</string>
     <string name="drawer_swipe_up_hint">Swipe up to open app drawer</string>
 
     <!-- Widget -->

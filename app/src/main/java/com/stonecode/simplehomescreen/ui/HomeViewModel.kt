@@ -104,6 +104,9 @@ data class HomeState(
 
 private const val MAX_PAGE_NAME_LENGTH = 40
 
+/** v0.3.0: minimum spacing between resume-driven usage refreshes (ms). */
+private const val USAGE_REFRESH_MIN_INTERVAL_MS = 15 * 60 * 1000L
+
 /**
  * The most apps the bottom dock holds. It renders as one non-scrolling row of equally weighted
  * icons, so past this count each icon shrinks below a comfortable tap target.
@@ -145,6 +148,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private val iconColors = mutableMapOf<String, IconColor?>()
     private var refreshJob: Job? = null
     private var suggestionExpiryJob: Job? = null
+    /** v0.3.0: when a refresh was last asked for, whatever asked; debounces the resume refresh. */
+    private var lastUsageRefreshAt: Long = 0L
     private var suggestionUsage: List<AppUsage> = emptyList()
     /** Which app is in each suggestion slot, kept across launches so suggestions don't reshuffle. */
     private var suggestionSlots: List<AppId?> = preferencesStore.suggestionSlots.map { slot ->
@@ -177,14 +182,38 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         iconCache.clear()
     }
 
-    fun onUsageAccessChanged() {
+    fun onUsageAccessChanged(usageOnly: Boolean = false) {
         val hasAccess = usageStats.hasAccess()
+        // Coming back from Settings with access just granted: usage has never been read, so
+        // this refresh must not wait out the debounce.
+        val justGranted = hasAccess && _state.value.showUsageAccessPrompt
         _state.update { it.copy(showUsageAccessPrompt = !hasAccess) }
         if (!hasAccess) {
             suggestionUsage = emptyList()
             suggestionUsageLoaded = true
             updateSuggestions()
+            return
         }
+        // v0.3.0: a resume-driven refresh only needs fresh usage ranking/suggestions.
+        // Debounce it so returning home repeatedly does not trigger a 30-day
+        // UsageEvents rescan storm. The full refresh is driven by cold start and
+        // LauncherApps package callbacks; resumes only re-rank within this window.
+        if (usageOnly && !justGranted) {
+            refreshUsageOnly()
+        } else {
+            enqueueRefresh()
+        }
+    }
+
+    /**
+     * Debounced usage refresh for resume events. Re-runs the (already correct) full
+     * refresh at most once per [USAGE_REFRESH_MIN_INTERVAL_MS] so repeatedly returning
+     * home does not storm a package rescan + 30-day UsageEvents rebuild. The refresh
+     * path is unchanged, so ranking/suggestions stay consistent with cold start.
+     */
+    private fun refreshUsageOnly() {
+        val now = System.currentTimeMillis()
+        if (now - lastUsageRefreshAt < USAGE_REFRESH_MIN_INTERVAL_MS) return
         enqueueRefresh()
     }
 
@@ -522,10 +551,14 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         val current = _state.value
         val pinned = workspace.dashboardItems.filterIsInstance<DashboardItem.AppShortcut>()
             .map { AppId(it.appId.componentName, it.appId.userSerial) }
+        // Dock apps are already one tap away on every page, so they never become suggestions
+        // either — otherwise they would duplicate between the dock and the suggestion slots.
+        val docked = workspace.dockApps.map { AppId(it.appId.componentName, it.appId.userSerial) }
+        val excluded = pinned + docked
         // Apps the user hid never become suggestions, even if they keep qualifying by use.
         val hidden = _state.value.hiddenAppIds
         val visibleUsage = suggestionUsage.filterNot { encodeHiddenAppKey(it.appId.toStoredAppId()) in hidden }
-        val slots = arrangeSuggestions(suggestionSlots, visibleUsage, pinned, nowMillis, current.columns)
+        val slots = arrangeSuggestions(suggestionSlots, visibleUsage, excluded, nowMillis, current.columns)
         val slotIds = slots.map { it?.appId }
         if (slotIds != suggestionSlots) {
             suggestionSlots = slotIds
@@ -545,6 +578,9 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun enqueueRefresh() {
+        // Every refresh reads usage, so each one restarts the resume debounce. Without this the
+        // first onResume after a cold start ran a second full refresh behind the one from init.
+        lastUsageRefreshAt = System.currentTimeMillis()
         if (refreshJob?.isActive == true) {
             refreshRequested = true
             return

@@ -20,7 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -120,7 +120,7 @@ internal fun AppCell(
             if (app != null) {
                 Image(bitmap = app.icon, contentDescription = label, modifier = iconModifier)
             } else {
-                Icon(Icons.Default.Apps, contentDescription = null, modifier = iconModifier)
+                Icon(Icons.Rounded.Category, contentDescription = null, modifier = iconModifier)
             }
             FittedLabel(label, MaterialTheme.typography.labelSmall.copy(shadow = LocalWallpaperShadow.current))
         }
@@ -247,7 +247,7 @@ private fun FittedLabel(text: String, style: TextStyle) {
     )
 }
 
-private const val MIN_LABEL_SCALE = 0.76f
+private const val MIN_LABEL_SCALE = 0.70f
 
 private val AppCellPadding = 4.dp
 

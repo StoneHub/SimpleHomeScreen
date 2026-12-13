@@ -14,7 +14,15 @@ internal val launcherCategoryRules = CategoryRuleSet(
             "com.google.android.apps.docs.editors.slides",
             "com.linkedin.android",
             "com.github.android", "com.google.android.apps.cloudconsole", "com.google.android.apps.tasks",
+        )
+        add(
+            DefaultCategories.Finance,
             "com.google.android.apps.walletnfcrel", "com.samsung.android.spay",
+            "com.chase.sig.android", "com.citi.citimobile", "com.barclaycardus",
+            "com.konylabs.capitalone", "com.wf.wellsfargomobile", "com.schwab.mobile",
+            "com.axos.udb", "com.syf.mysynchrony", "com.syf.amazonstorecard",
+            "com.paypal.android.p2pmobile", "com.venmo", "com.squareup.cash",
+            "com.gusto.money", "com.brighthouse.mybhn",
         )
         add(
             DefaultCategories.Communication,
@@ -86,6 +94,8 @@ internal val launcherCategoryRules = CategoryRuleSet(
             "com.trp", "com.robinhood", "com.sofi", "com.onedebit.chime", "com.creditkarma", "com.intuit",
             "com.zellepay", "com.paypal", "com.venmo", "com.square.cash", "com.squareup.cash", "com.coinbase",
             "com.gusto", "com.geico", "com.statefarm", "com.progressive", "com.allstate", "com.brighthouse",
+        ).map { PackagePrefixRule(it, DefaultCategories.Finance.id) } +
+        listOf(
             "com.microsoft.office", "com.dropbox", "com.box", "com.evernote", "com.notion", "com.trello",
             "com.asana", "com.adobe.reader", "com.adobe.scan", "com.camscanner",
         ).map { PackagePrefixRule(it, DefaultCategories.WorkAndFinance.id) } +
@@ -135,12 +145,17 @@ internal val launcherCategoryRules = CategoryRuleSet(
         // Checked in this order; the first match decides.
         add(DefaultCategories.AI, "ai", "gpt", "chatbot", "copilot", "assistant")
         addPartial(
-            DefaultCategories.WorkAndFinance,
-            "bank", "finance", "invest", "crypto", "insurance", "mortgage", "payroll",
+            DefaultCategories.Finance,
+            "bank", "finance", "invest", "crypto", "insurance", "mortgage", "payroll", "brokerage",
         )
         add(
-            DefaultCategories.WorkAndFinance,
+            DefaultCategories.Finance,
             "credit", "wallet", "trading", "budget", "loan", "pay", "card", "cash", "money", "tax",
+        )
+        addPartial(DefaultCategories.WorkAndFinance, "work", "office", "meeting", "docs")
+        add(
+            DefaultCategories.WorkAndFinance,
+            "productivity", "collaboration", "notes", "team", "project", "calendar", "email", "drive",
         )
         addPartial(DefaultCategories.ShoppingAndFood, "shopping", "pizza", "burger", "grocery", "coupon")
         add(

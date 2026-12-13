@@ -24,7 +24,10 @@ data class AppCategory(
 
 object DefaultCategories {
     val Games = AppCategory(CategoryId("games"), "Games")
-    val WorkAndFinance = AppCategory(CategoryId("work_finance"), "Work & Finance")
+    // Finance has its own category since v0.3.0. The id and the property keep their old names
+    // because saved workspaces and preferences refer to the id.
+    val WorkAndFinance = AppCategory(CategoryId("work_finance"), "Work")
+    val Finance = AppCategory(CategoryId("finance"), "Finance")
     val Communication = AppCategory(CategoryId("communication"), "Communication")
     val Media = AppCategory(CategoryId("media"), "Media")
     val ShoppingAndFood = AppCategory(CategoryId("shopping_food"), "Shopping & Food")
@@ -38,6 +41,7 @@ object DefaultCategories {
     val all = listOf(
         Games,
         WorkAndFinance,
+        Finance,
         Communication,
         Media,
         ShoppingAndFood,

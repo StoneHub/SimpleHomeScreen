@@ -10,7 +10,6 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.ActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,6 +29,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -49,7 +49,13 @@ import com.stonecode.simplehomescreen.storage.IconSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 import com.stonecode.simplehomescreen.storage.NavigationLayout
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.Icon
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -339,12 +345,16 @@ fun HomeScreen(
     var renamingCategory by remember { mutableStateOf<AppCategory?>(null) }
     var deletingCategory by remember { mutableStateOf<AppCategory?>(null) }
 
+    val drawerSwipe = rememberDrawerSwipe(onOpen = { viewModel.onDrawerToggle(true) })
+
     CompositionLocalProvider(LocalMoveToCategory provides { appId -> movingApp = appId }) {
     PolarizedAcrylicBackdrop(modifier = modifier) {
         Scaffold(containerColor = Color.Transparent) { padding ->
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    // Before the inset padding, so the strip under the navigation bar counts too.
+                    .drawerSwipe(drawerSwipe, enabled = !editingDashboard)
                     .padding(padding)
             ) {
                 if (state.loading) {
@@ -521,37 +531,28 @@ fun HomeScreen(
                 }
 
                 // Persistent bottom dock: must-have apps, on every page, outside edit mode.
-                if (!editingDashboard && state.dockApps.isNotEmpty()) {
-                    BottomDock(
-                        apps = state.dockApps,
-                        onRemove = { tile ->
-                            tile.appId?.let { reportEdit(viewModel.toggleDockApp(it)) }
-                        },
-                    )
-                }
-
-                if (preferences.navigationLayout == NavigationLayout.MINIMAL) {
-                    PageIndicator(
-                        pageCount = if (editingDashboard) dashboardPages else pageCount,
-                        currentPage = currentPage,
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                    )
-                }
                 if (!editingDashboard) {
-                    TextButton(
-                        onClick = { viewModel.onDrawerToggle(true) },
-                        modifier = Modifier.align(Alignment.CenterHorizontally).height(48.dp)
-                            .pointerInput(Unit) {
-                                var distance = 0f
-                                detectVerticalDragGestures(
-                                    onDragStart = { distance = 0f },
-                                    onVerticalDrag = { _, amount -> distance -= amount },
-                                    onDragEnd = {
-                                        if (distance >= 24.dp.toPx()) viewModel.onDrawerToggle(true)
-                                    },
-                                )
+                    if (state.dockApps.isNotEmpty()) {
+                        BottomDock(
+                            apps = state.dockApps,
+                            onRemove = { tile ->
+                                tile.appId?.let { reportEdit(viewModel.toggleDockApp(it)) }
                             },
-                    ) { Text(stringResource(R.string.drawer_all_apps)) }
+                        )
+                    }
+
+                    if (preferences.navigationLayout == NavigationLayout.MINIMAL) {
+                        PageIndicator(
+                            pageCount = pageCount,
+                            currentPage = currentPage,
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                        )
+                    }
+                    // v0.3.0: the floating "All Apps" button is retired; a swipe up anywhere
+                    // on the home screen opens the drawer (see drawerSwipe above). This compact
+                    // pill stays as a tappable affordance + visual hint that the drawer lives
+                    // below. It no longer reserves a full-width 48dp row.
+                    DrawerHandlePill(onClick = { viewModel.onDrawerToggle(true) })
                 }
 
                 if (preferences.navigationLayout == NavigationLayout.CATEGORY_STRIP) {
@@ -578,6 +579,7 @@ fun HomeScreen(
         AppDrawer(
             visible = state.drawerOpen,
             apps = state.apps,
+            suggestions = state.suggestionSlots.filterNotNull(),
             searchQuery = state.searchQuery,
             searchResults = state.searchResults,
             onDismiss = { viewModel.onDrawerToggle(false) },
@@ -707,6 +709,42 @@ private fun UsageAccessCallout(
             )
             TextButton(onClick = onOpenSettings) {
                 Text(text = stringResource(id = R.string.usage_access_open_settings))
+            }
+        }
+    }
+}
+
+/**
+ * v0.3.0: compact pill at the bottom of the home screen. The whole home screen is a
+ * swipe-up target that opens the app drawer (see [DrawerSwipe]); this pill is the tappable
+ * fallback and a visual hint that the drawer is one gesture away. Replaces the old
+ * full-width "All Apps" text button.
+ */
+@Composable
+private fun DrawerHandlePill(onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val highlight = Glass.highlight()
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Surface(
+            onClick = onClick,
+            shape = RoundedCornerShape(50),
+            color = highlight,
+        ) {
+            Box(
+                modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Search,
+                    contentDescription = stringResource(R.string.drawer_all_apps),
+                    tint = colors.onSurface.copy(alpha = 0.72f),
+                    modifier = Modifier.size(18.dp),
+                )
             }
         }
     }
