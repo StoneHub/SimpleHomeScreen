@@ -10,7 +10,6 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.ActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -57,7 +56,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -347,12 +345,16 @@ fun HomeScreen(
     var renamingCategory by remember { mutableStateOf<AppCategory?>(null) }
     var deletingCategory by remember { mutableStateOf<AppCategory?>(null) }
 
+    val drawerSwipe = rememberDrawerSwipe(onOpen = { viewModel.onDrawerToggle(true) })
+
     CompositionLocalProvider(LocalMoveToCategory provides { appId -> movingApp = appId }) {
     PolarizedAcrylicBackdrop(modifier = modifier) {
         Scaffold(containerColor = Color.Transparent) { padding ->
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    // Before the inset padding, so the strip under the navigation bar counts too.
+                    .drawerSwipe(drawerSwipe, enabled = !editingDashboard)
                     .padding(padding)
             ) {
                 if (state.loading) {
@@ -529,47 +531,28 @@ fun HomeScreen(
                 }
 
                 // Persistent bottom dock: must-have apps, on every page, outside edit mode.
-                // The whole bottom strip doubles as a swipe-up target that opens the app drawer,
-                // so a deliberate swipe from the bottom of any page reveals all apps.
                 if (!editingDashboard) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .pointerInput(Unit) {
-                                var distance = 0f
-                                detectVerticalDragGestures(
-                                    onDragStart = { distance = 0f },
-                                    onVerticalDrag = { _, amount -> distance -= amount },
-                                    onDragEnd = {
-                                        if (distance >= 32.dp.toPx()) viewModel.onDrawerToggle(true)
-                                    },
-                                )
+                    if (state.dockApps.isNotEmpty()) {
+                        BottomDock(
+                            apps = state.dockApps,
+                            onRemove = { tile ->
+                                tile.appId?.let { reportEdit(viewModel.toggleDockApp(it)) }
                             },
-                    ) {
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            if (state.dockApps.isNotEmpty()) {
-                                BottomDock(
-                                    apps = state.dockApps,
-                                    onRemove = { tile ->
-                                        tile.appId?.let { reportEdit(viewModel.toggleDockApp(it)) }
-                                    },
-                                )
-                            }
-
-                            if (preferences.navigationLayout == NavigationLayout.MINIMAL) {
-                                PageIndicator(
-                                    pageCount = if (editingDashboard) dashboardPages else pageCount,
-                                    currentPage = currentPage,
-                                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                                )
-                            }
-                            // v0.3.0: the floating "All Apps" button is retired; the whole
-                            // bottom strip is a swipe-up target (handled above). This compact
-                            // pill stays as a tappable affordance + visual hint that the
-                            // drawer lives below. It no longer reserves a full-width 48dp row.
-                            DrawerHandlePill(onClick = { viewModel.onDrawerToggle(true) })
-                        }
+                        )
                     }
+
+                    if (preferences.navigationLayout == NavigationLayout.MINIMAL) {
+                        PageIndicator(
+                            pageCount = pageCount,
+                            currentPage = currentPage,
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                        )
+                    }
+                    // v0.3.0: the floating "All Apps" button is retired; a swipe up anywhere
+                    // on the home screen opens the drawer (see drawerSwipe above). This compact
+                    // pill stays as a tappable affordance + visual hint that the drawer lives
+                    // below. It no longer reserves a full-width 48dp row.
+                    DrawerHandlePill(onClick = { viewModel.onDrawerToggle(true) })
                 }
 
                 if (preferences.navigationLayout == NavigationLayout.CATEGORY_STRIP) {
@@ -732,8 +715,8 @@ private fun UsageAccessCallout(
 }
 
 /**
- * v0.3.0: compact pill at the bottom of the home screen. The whole bottom strip is a
- * swipe-up target that opens the app drawer (see HomeScreen); this pill is the tappable
+ * v0.3.0: compact pill at the bottom of the home screen. The whole home screen is a
+ * swipe-up target that opens the app drawer (see [DrawerSwipe]); this pill is the tappable
  * fallback and a visual hint that the drawer is one gesture away. Replaces the old
  * full-width "All Apps" text button.
  */
