@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -221,6 +222,57 @@ class SwipeUpDrawerGestureTest : ComposeUiTest() {
         assertDrawerClosed()
     }
 
+    /**
+     * Nothing here can scroll sideways in the direction of the swipe: the pager is on its first
+     * page, the strip's tabs all fit, and the dock never scrolls. So nothing uses the swipe up,
+     * and only its direction says it was not meant for the drawer.
+     */
+    @Test
+    fun sidewaysSwipeThatDriftsUpDoesNotOpenTheDrawerWhereNothingScrollsSideways() {
+        setHome()
+        val towardsTheStart = SidewaysWithDrift
+        val towardsTheEnd = Offset(-SidewaysWithDrift.x, SidewaysWithDrift.y)
+
+        composeRule.onNodeWithTag(PAGER).swipeFromCenterBy(towardsTheStart)
+        assertDrawerClosed()
+        composeRule.onNodeWithContentDescription("Media").swipeFromCenterBy(towardsTheEnd)
+        assertDrawerClosed()
+        composeRule.onNodeWithContentDescription("Games").swipeFromCenterBy(towardsTheStart)
+        assertDrawerClosed()
+        composeRule.onNodeWithContentDescription("Chrome").swipeFromCenterBy(towardsTheStart)
+        assertDrawerClosed()
+        composeRule.onNodeWithTag(TITLE).swipeFromCenterBy(towardsTheEnd)
+        assertDrawerClosed()
+    }
+
+    @Test
+    fun swipeUpThatDriftsALittleSidewaysStillOpensTheDrawerFromAPage() {
+        setHome()
+        composeRule.onNodeWithTag(PAGER).swipeFromCenterBy(UpWithDrift)
+        assertDrawerOpen()
+    }
+
+    @Test
+    fun swipeUpThatDriftsALittleSidewaysStillOpensTheDrawerFromTheDock() {
+        setHome()
+        composeRule.onNodeWithContentDescription("Chrome").swipeFromCenterBy(UpWithDrift)
+        assertDrawerOpen()
+    }
+
+    @Test
+    fun swipeUpThatDriftsALittleSidewaysStillOpensTheDrawerFromTheStrip() {
+        setHome()
+        composeRule.onNodeWithContentDescription("Games").swipeFromCenterBy(UpWithDrift)
+        assertDrawerOpen()
+    }
+
+    /** A finger-speed swipe from the middle of the node by [dp], given in dp; up is negative y. */
+    private fun SemanticsNodeInteraction.swipeFromCenterBy(dp: Offset) {
+        performTouchInput {
+            swipe(start = center, end = center + Offset(dp.x.dp.toPx(), dp.y.dp.toPx()), durationMillis = 200)
+        }
+    }
+
     @Test
     fun tappingAStripTabStillSelectsIt() {
         setHome()
@@ -244,5 +296,9 @@ class SwipeUpDrawerGestureTest : ComposeUiTest() {
         const val TITLE = "home_title"
         const val PAGER = "home_pager"
         const val PAGE_END = "home_page_end"
+
+        /** A page swipe with a thumb's arc in it: 60dp of upward drift, enough to pass the threshold. */
+        val SidewaysWithDrift = Offset(250f, -60f)
+        val UpWithDrift = Offset(40f, -200f)
     }
 }

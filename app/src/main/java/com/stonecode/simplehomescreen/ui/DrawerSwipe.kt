@@ -42,8 +42,12 @@ internal val DrawerSwipeDistance = 32.dp
  * the finger's travel is watched separately, without consuming anything.
  *
  * Either way the drawer opens when the finger lifts after a net upward travel of
- * [DrawerSwipeDistance] past touch slop. A widget that handles its own touches keeps them, and
- * a swipe that starts on the system's gesture area at the bottom edge never reaches the app.
+ * [DrawerSwipeDistance] past touch slop, and only if it went further up than sideways. Without
+ * that second rule a sideways swipe that drifts upward opens the drawer wherever nothing can
+ * scroll sideways: on the first and last page, and on a strip whose tabs all fit.
+ *
+ * A widget that handles its own touches keeps them, and a swipe that starts on the system's
+ * gesture area at the bottom edge never reaches the app.
  */
 internal class DrawerSwipe(
     private val thresholdPx: Float,
@@ -54,17 +58,25 @@ internal class DrawerSwipe(
     /** Net upward travel of the gesture in progress, or of the last one, touch slop included. */
     private var travelUp = 0f
 
+    /** Net sideways travel of the same gesture, in either direction. */
+    private var travelSideways = 0f
+
     /** How far the page, the pager or the strip actually scrolled during that gesture. */
     private var scrolled = Offset.Zero
 
     fun onGestureStart() {
         travelUp = 0f
+        travelSideways = 0f
         scrolled = Offset.Zero
     }
 
-    fun onGestureTravel(up: Float) {
-        travelUp = up
+    /** [fromDown] is where the finger is now, relative to where it went down. */
+    fun onGestureTravel(fromDown: Offset) {
+        travelUp = -fromDown.y
+        travelSideways = abs(fromDown.x)
     }
+
+    private val mostlyUpward get() = travelUp > travelSideways
 
     override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
         if (source == NestedScrollSource.UserInput) scrolled += consumed
@@ -76,7 +88,7 @@ internal class DrawerSwipe(
         // The dashboard grid can come out a pixel taller than its page from rounding, which
         // makes the page scroll by that pixel. That is not the page using the gesture.
         val nothingMoved = abs(scrolled.x) <= scrollTolerancePx && abs(scrolled.y) <= scrollTolerancePx
-        val swipedUp = nothingMoved && travelUp >= thresholdPx + touchSlopPx
+        val swipedUp = nothingMoved && mostlyUpward && travelUp >= thresholdPx + touchSlopPx
         onGestureStart()
         if (swipedUp) onOpen()
         return Velocity.Zero
@@ -84,7 +96,7 @@ internal class DrawerSwipe(
 
     /** A vertical drag that no child consumed, finished with [distanceUp] of travel past slop. */
     fun onDragEnd(distanceUp: Float) {
-        if (distanceUp >= thresholdPx) onOpen()
+        if (mostlyUpward && distanceUp >= thresholdPx) onOpen()
     }
 }
 
@@ -119,7 +131,7 @@ internal fun Modifier.drawerSwipe(swipe: DrawerSwipe, enabled: Boolean = true): 
                     do {
                         val change = awaitPointerEvent(PointerEventPass.Initial).changes
                             .firstOrNull { it.id == down.id }
-                        if (change != null) swipe.onGestureTravel(down.position.y - change.position.y)
+                        if (change != null) swipe.onGestureTravel(change.position - down.position)
                     } while (change != null && change.pressed)
                 }
             }

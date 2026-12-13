@@ -14,7 +14,7 @@ What is left is step 5 (tag `v0.3.0`) and step 6 (F-Droid), both after the PR me
   `DrawerSwipe` in `ui/DrawerSwipe.kt` for how and why. A swipe that starts on the system
   gesture bar at the very bottom edge belongs to the system and never reaches the app.
 - Instrumented tests: `ANDROID_SERIAL=<emulator serial> ./gradlew connectedDebugAndroidTest`
-  (27 tests, passing on `sh_test`). Set `ANDROID_SERIAL` so they never install on a phone.
+  (31 tests, passing on `sh_test`). Set `ANDROID_SERIAL` so they never install on a phone.
   CI does not compile or run them.
 - Not checked on a physical Fold; the dock was checked on an emulator at Fold screen sizes.
 
