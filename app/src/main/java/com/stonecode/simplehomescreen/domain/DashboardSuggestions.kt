@@ -76,6 +76,37 @@ internal fun arrangeSuggestions(
 
 private fun AppId.packageProfile() = componentName.substringBefore('/') to userSerial
 
+/**
+ * Frequency-weighted ranking for the dynamic dashboard app list. Frequently opened apps rise to
+ * the top and rotate automatically, with recent activity breaking ties.
+ */
+internal val FREQUENCY_RANKING_CONFIG = UsageRankingConfig(
+    recencyWeight = 0.30,
+    frequencyWeight = 0.70,
+    recencyHalfLifeMillis = 7L * 24 * 60 * 60 * 1_000,
+    frequencySaturationCount = 40,
+)
+
+/**
+ * Ranks all non-excluded installed apps by frequency of use (or alphabetically when usage access
+ * is unavailable). Used for the auto-rotating app grid on dashboard pages.
+ */
+internal fun rankFrequencyApps(
+    apps: List<AppUsage>,
+    excluded: List<AppId>,
+    nowMillis: Long,
+    usageEnabled: Boolean,
+): List<AppUsage> {
+    val excludedPackages = excluded.mapTo(mutableSetOf()) { it.packageProfile() }
+    val eligible = apps.filter { it.appId.packageProfile() !in excludedPackages }
+    return UsageRanking.rank(
+        apps = eligible,
+        nowMillis = nowMillis,
+        enabled = usageEnabled,
+        config = FREQUENCY_RANKING_CONFIG,
+    ).map { it.app }
+}
+
 internal data class PackageUsage(
     val lastUsedAtMillis: Long,
     val launchCount: Int,

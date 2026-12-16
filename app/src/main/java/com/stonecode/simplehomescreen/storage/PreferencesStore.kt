@@ -13,11 +13,19 @@ enum class NavigationLayout(val storageKey: String) {
     CATEGORY_STRIP("category_strip"),
 }
 
-/** Per-page icon size. Small fits more apps on a category page; large fits fewer. */
+/** Per-page icon size. Smaller sizes fit more columns; larger sizes fit fewer. */
 enum class IconSize(val storageKey: String) {
+    EXTRA_SMALL("extra_small"),
     SMALL("small"),
     MEDIUM("medium"),
     LARGE("large"),
+    EXTRA_LARGE("extra_large");
+
+    /** Next larger icon tier (fewer columns), or self if already largest. */
+    fun zoomIn(): IconSize = entries.getOrElse(ordinal + 1) { this }
+
+    /** Next smaller icon tier (more columns), or self if already smallest. */
+    fun zoomOut(): IconSize = entries.getOrElse(ordinal - 1) { this }
 }
 
 data class LauncherPreferences(
@@ -25,6 +33,7 @@ data class LauncherPreferences(
     val hiddenCategoryIds: Set<String> = emptySet(),
     val hiddenAppIds: Set<String> = emptySet(),
     val navigationLayout: NavigationLayout = NavigationLayout.CATEGORY_STRIP,
+    val stripVisibleTabs: Int = PreferencesStore.DEFAULT_STRIP_VISIBLE_TABS,
     val usagePromptDismissed: Boolean = false,
     val onboardingCompleted: Boolean = false,
 ) {
@@ -74,6 +83,14 @@ class PreferencesStore(context: Context) {
         set(value) {
             prefs.edit().putString(KEY_NAVIGATION_LAYOUT, value.storageKey).apply()
             _preferences.value = _preferences.value.copy(navigationLayout = value)
+        }
+
+    var stripVisibleTabs: Int
+        get() = _preferences.value.stripVisibleTabs
+        set(value) {
+            val clamped = value.coerceIn(MIN_STRIP_VISIBLE_TABS, MAX_STRIP_VISIBLE_TABS)
+            prefs.edit().putInt(KEY_STRIP_VISIBLE_TABS, clamped).apply()
+            _preferences.value = _preferences.value.copy(stripVisibleTabs = clamped)
         }
 
     var usagePromptDismissed: Boolean
@@ -154,6 +171,8 @@ class PreferencesStore(context: Context) {
         hiddenCategoryIds = migrateHiddenCategoryIds(rawHiddenCategoryIds()),
         hiddenAppIds = migrateHiddenAppIds(rawHiddenAppIds()),
         navigationLayout = parseNavigationLayout(prefs.getString(KEY_NAVIGATION_LAYOUT, null)),
+        stripVisibleTabs = prefs.getInt(KEY_STRIP_VISIBLE_TABS, DEFAULT_STRIP_VISIBLE_TABS)
+            .coerceIn(MIN_STRIP_VISIBLE_TABS, MAX_STRIP_VISIBLE_TABS),
         usagePromptDismissed = prefs.getBoolean(KEY_USAGE_PROMPT_DISMISSED, false),
         onboardingCompleted = prefs.getBoolean(KEY_ONBOARDING_COMPLETED, false),
     )
@@ -166,6 +185,7 @@ class PreferencesStore(context: Context) {
         private const val KEY_HIDDEN_CATEGORIES = "hidden_categories"
         private const val KEY_HIDDEN_APPS = "hidden_apps"
         private const val KEY_NAVIGATION_LAYOUT = "navigation_layout"
+        private const val KEY_STRIP_VISIBLE_TABS = "strip_visible_tabs"
         private const val KEY_USAGE_PROMPT_DISMISSED = "usage_prompt_dismissed"
         private const val KEY_ONBOARDING_COMPLETED = "onboarding_completed"
         private const val KEY_ICON_SIZE_PREFIX = "icon_size:"
@@ -174,6 +194,10 @@ class PreferencesStore(context: Context) {
         const val MIN_GRID_COLUMNS = 3
         const val MAX_GRID_COLUMNS = 8
         const val DEFAULT_GRID_COLUMNS = 5
+
+        const val MIN_STRIP_VISIBLE_TABS = 4
+        const val MAX_STRIP_VISIBLE_TABS = 10
+        const val DEFAULT_STRIP_VISIBLE_TABS = 6
     }
 }
 

@@ -35,7 +35,8 @@ internal class WorkspaceJsonCodec {
                     "provider" to (item.provider?.let(::string) ?: "null"),
                     "position" to positionJson(item.position),
                     "span" to spanJson(item.span),
-                    "unplaced" to item.unplaced.toString()
+                    "unplaced" to item.unplaced.toString(),
+                    "widgetSize" to string(item.widgetSize.storageKey)
                 )
             }
         }
@@ -69,6 +70,7 @@ internal class WorkspaceJsonCodec {
                 "order" to shortcut.order.toString()
             )
         }
+        val pinnedBottomPages = workspace.dashboardPinnedBottomPages.sorted().joinToString(",")
         return objectJson(
             "schemaVersion" to workspace.schemaVersion.toString(),
             "dashboardItems" to "[$items]",
@@ -76,7 +78,8 @@ internal class WorkspaceJsonCodec {
             "categoryWidgets" to "[$categoryWidgets]",
             "dashboardPageNames" to "[$pageNames]",
             "customCategories" to "[$customCategories]",
-            "dockApps" to "[$dockApps]"
+            "dockApps" to "[$dockApps]",
+            "dashboardPinnedBottomPages" to "[$pinnedBottomPages]"
         )
     }
 
@@ -147,6 +150,12 @@ internal class WorkspaceJsonCodec {
             require(dockApps.map { it.id }.distinct().size == dockApps.size) {
                 "Duplicate dock app id"
             }
+            val pinnedBottomPages = root.array("dashboardPinnedBottomPages")?.values.orEmpty().map { value ->
+                val page = (value as? JsonValue.NumberValue)?.raw?.toLongOrNull()?.toInt()
+                    ?: throw IllegalArgumentException("Invalid dashboard pinned bottom page")
+                require(page >= 0) { "Negative dashboard page" }
+                page
+            }.toSet()
             DecodeResult.Current(
                 Workspace(
                     dashboardItems = items,
@@ -155,6 +164,7 @@ internal class WorkspaceJsonCodec {
                     dashboardPageNames = pageNames,
                     customCategories = customCategories,
                     dockApps = dockApps,
+                    dashboardPinnedBottomPages = pinnedBottomPages,
                 )
             )
         } catch (error: IllegalArgumentException) {
@@ -202,7 +212,11 @@ internal class WorkspaceJsonCodec {
                 provider = item.string("provider"),
                 position = position,
                 span = span,
-                unplaced = item.boolean("unplaced") == true
+                unplaced = item.boolean("unplaced") == true,
+                widgetSize = item.string("widgetSize")?.let { key ->
+                    WidgetSize.fromStorageKey(key)
+                        ?: throw IllegalArgumentException("Unsupported widget size: $key")
+                } ?: WidgetSize.fromSpan(span)
             )
 
             else -> throw IllegalArgumentException("Unsupported dashboard item type")

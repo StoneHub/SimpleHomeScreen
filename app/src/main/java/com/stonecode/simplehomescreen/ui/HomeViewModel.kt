@@ -29,9 +29,11 @@ import com.stonecode.simplehomescreen.domain.SUGGESTION_INACTIVITY_MS
 import com.stonecode.simplehomescreen.domain.UsageRanking
 import com.stonecode.simplehomescreen.domain.arrangeSuggestions
 import com.stonecode.simplehomescreen.domain.launcherCategoryRules
+import com.stonecode.simplehomescreen.domain.rankFrequencyApps
 import com.stonecode.simplehomescreen.storage.CUSTOM_CATEGORY_PREFIX
 import com.stonecode.simplehomescreen.storage.CategoryWidget
 import com.stonecode.simplehomescreen.storage.CustomCategory
+import com.stonecode.simplehomescreen.storage.DashboardFlowOperations
 import com.stonecode.simplehomescreen.storage.DashboardItem
 import com.stonecode.simplehomescreen.storage.DEFAULT_DASHBOARD_ROWS
 import com.stonecode.simplehomescreen.storage.MAX_DASHBOARD_ROWS
@@ -45,6 +47,7 @@ import com.stonecode.simplehomescreen.storage.GridSpan
 import com.stonecode.simplehomescreen.storage.HiddenAppCoordinator
 import com.stonecode.simplehomescreen.storage.PreferencesStore
 import com.stonecode.simplehomescreen.storage.StoredAppId
+import com.stonecode.simplehomescreen.storage.WidgetSize
 import com.stonecode.simplehomescreen.storage.Workspace
 import com.stonecode.simplehomescreen.storage.WorkspaceLoadResult
 import com.stonecode.simplehomescreen.storage.WorkspaceSaveResult
@@ -79,8 +82,12 @@ data class HomeState(
     val unplacedDashboardItems: List<DashboardItem> = emptyList(),
     /** One entry per suggestion slot, in reading order; null is a gap left by an app that stopped qualifying. */
     val suggestionSlots: List<AppTile?> = emptyList(),
+    /** All non-pinned, non-docked, non-hidden installed apps ranked dynamically by frequency of use. */
+    val frequencyApps: List<AppTile> = emptyList(),
     val categoryWidgets: Map<CategoryId, List<CategoryWidget>> = emptyMap(),
     val dashboardPageNames: Map<Int, String> = emptyMap(),
+    /** Dashboard pages whose pinned section (widgets + pinned apps) is anchored at the bottom. */
+    val dashboardPinnedBottomPages: Set<Int> = emptySet(),
     /** Every category in page order, including the user's own. */
     val categories: List<AppCategory> = DefaultCategories.all,
     val pageIconSizes: Map<String, IconSize> = emptyMap(),
@@ -104,8 +111,8 @@ data class HomeState(
 
 private const val MAX_PAGE_NAME_LENGTH = 40
 
-/** v0.3.0: minimum spacing between resume-driven usage refreshes (ms). */
-private const val USAGE_REFRESH_MIN_INTERVAL_MS = 15 * 60 * 1000L
+/** Minimum spacing between resume-driven usage refreshes (ms). */
+private const val USAGE_REFRESH_MIN_INTERVAL_MS = 2 * 60 * 1000L
 
 /**
  * The most apps the bottom dock holds. It renders as one non-scrolling row of equally weighted
@@ -144,7 +151,10 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     val state: StateFlow<HomeState> = _state
 
     private var dashboardEdit: DashboardEditSession? = null
+    private var dashboardFlowDraft: List<DashboardItem>? = null
+    private var dashboardFlowDraftOriginal: List<DashboardItem>? = null
     private var usageByApp: Map<StoredAppId, AppUsage> = emptyMap()
+    private val localLaunchesSinceRefresh = mutableMapOf<StoredAppId, Pair<Int, Long>>()
     private val iconColors = mutableMapOf<String, IconColor?>()
     private var refreshJob: Job? = null
     private var suggestionExpiryJob: Job? = null
@@ -217,19 +227,47 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         enqueueRefresh()
     }
 
-    internal fun onAppPinned(appId: AppId): DashboardEditStatus {
+    internal fun onAppPinned(appId: AppId, page: Int = 0): DashboardEditStatus {
         if (isAppHidden(appId)) return DashboardEditStatus.FAILED
-        return editDashboard(dashboard(_state.value.columns).pin(workspace.dashboardItems, appId))
+        val updated = DashboardFlowOperations.pinApp(workspace.dashboardItems, page, appId)
+            ?: return DashboardEditStatus.FAILED
+        return commitFlowDashboard(updated)
     }
 
-    internal fun onWidgetPlaced(id: Int, provider: String, span: GridSpan): DashboardEditStatus {
-        if (workspace.dashboardItems.filterIsInstance<DashboardItem.Widget>().any { it.appWidgetId == id }) {
-            return DashboardEditStatus.SAVED
-        }
-        return editDashboard(
-            dashboard(_state.value.columns).addWidget(workspace.dashboardItems, id, provider, span)
-        )
+    internal fun onWidgetPlaced(
+        id: Int,
+        provider: String,
+        size: WidgetSize,
+        page: Int = 0,
+    ): DashboardEditStatus {
+        val updated = DashboardFlowOperations.addWidget(workspace.dashboardItems, page, id, provider, size)
+        if (updated == workspace.dashboardItems) return DashboardEditStatus.SAVED
+        return commitFlowDashboard(updated)
     }
+
+    internal fun setDashboardPinnedBottom(page: Int, pinnedAtBottom: Boolean): DashboardEditStatus {
+        val updated = if (pinnedAtBottom) {
+            workspace.dashboardPinnedBottomPages + page
+        } else {
+            workspace.dashboardPinnedBottomPages - page
+        }
+        return if (saveWorkspace(workspace.copy(dashboardPinnedBottomPages = updated))) {
+            DashboardEditStatus.SAVED
+        } else {
+            DashboardEditStatus.FAILED
+        }
+    }
+
+    private fun commitFlowDashboard(items: List<DashboardItem>): DashboardEditStatus =
+        if (saveDashboard(items)) {
+            dashboardEdit = null
+            dashboardFlowDraft = null
+            dashboardFlowDraftOriginal = null
+            showDashboard(_state.value.columns)
+            DashboardEditStatus.SAVED
+        } else {
+            DashboardEditStatus.FAILED
+        }
 
     internal fun onCategoryWidgetPlaced(
         category: CategoryId,
@@ -282,6 +320,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         }
         if (!saveWorkspace(workspace.copy(dockApps = updated))) return DashboardEditStatus.FAILED
         _state.update { it.copy(dockApps = resolveDock()) }
+        updateSuggestions()
         return DashboardEditStatus.SAVED
     }
 
@@ -312,9 +351,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             // there is no single transaction; bailing on a failed pin removal keeps the two from
             // drifting apart.
             removePin = { pinId ->
-                editDashboard(
-                    dashboard(_state.value.columns).remove(workspace.dashboardItems, pinId)
-                ) != DashboardEditStatus.FAILED
+                val remaining = DashboardFlowOperations.removeItem(workspace.dashboardItems, pinId)
+                remaining != null && commitFlowDashboard(remaining) != DashboardEditStatus.FAILED
             },
         )
         when (coordinator.toggle(appId, key)) {
@@ -343,23 +381,25 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Re-orders the apps on one dashboard page in the open edit session. Done saves it. */
     internal fun autoSortDashboardPage(page: Int, mode: AppSortMode): Boolean {
-        val session = dashboardEdit ?: return false
+        val draft = dashboardFlowDraft ?: return false
         val state = _state.value
-        val shortcuts = (state.dashboardDraft ?: return false)
+        val shortcuts = draft
             .filterIsInstance<DashboardItem.AppShortcut>()
             .filter { it.position.page == page }
+        if (shortcuts.isEmpty()) return false
         val sortable = shortcuts.map { item ->
             val tile = state.appsById[item.appId]
             SortableApp(
                 id = item.id,
                 label = tile?.label ?: item.appId.componentName,
-                usage = usageByApp[item.appId],
+                usage = effectiveUsageFor(item.appId),
                 color = tile?.let { iconColors.getOrPut(it.key) { it.icon.dominantColor() } },
             )
         }
         val order = AppSortOrder.sort(sortable, mode, System.currentTimeMillis()).map { it.id }
-        if (!session.arrange(page, order)) return false
-        _state.update { it.copy(dashboardDraft = session.visibleItems()) }
+        val sorted = DashboardFlowOperations.sortAppsOnPage(draft, page, order)
+        dashboardFlowDraft = sorted
+        _state.update { it.copy(dashboardDraft = sorted) }
         return true
     }
 
@@ -373,6 +413,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                         workspaceError = null,
                         categoryWidgets = groupCategoryWidgets(),
                         dashboardPageNames = workspace.dashboardPageNames,
+                        dashboardPinnedBottomPages = workspace.dashboardPinnedBottomPages,
                         categories = workspace.categories(),
                     )
                 }
@@ -388,48 +429,73 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private fun groupCategoryWidgets(): Map<CategoryId, List<CategoryWidget>> =
         workspace.categoryWidgets.groupBy { CategoryId(it.categoryId) }
 
-    internal fun onDashboardItemRemoved(id: String): DashboardEditStatus =
-        editDashboard(dashboard(_state.value.columns).remove(workspace.dashboardItems, id))
+    internal fun onDashboardItemRemoved(id: String): DashboardEditStatus {
+        val updated = DashboardFlowOperations.removeItem(workspace.dashboardItems, id)
+            ?: return DashboardEditStatus.FAILED
+        return commitFlowDashboard(updated)
+    }
 
     internal fun startDashboardEdit() {
-        if (dashboardEdit != null || _state.value.dashboardItems.isEmpty()) return
-        val editor = dashboard(_state.value.columns)
-        dashboardEdit = DashboardEditSession(editor, workspace.dashboardItems)
-        _state.update { it.copy(dashboardDraft = it.dashboardItems) }
+        if (dashboardFlowDraft != null || _state.value.dashboardItems.isEmpty()) return
+        dashboardFlowDraftOriginal = workspace.dashboardItems
+        dashboardFlowDraft = workspace.dashboardItems
+        _state.update { it.copy(dashboardDraft = workspace.dashboardItems) }
     }
 
-    internal fun canStageDashboardEdit(id: String, edit: DashboardEdit): Boolean =
-        dashboardEdit?.preview(id, edit) is DashboardChange.Success
-
-    internal fun stageDashboardEdit(id: String, edit: DashboardEdit): Boolean {
-        val session = dashboardEdit ?: return false
-        if (!session.stage(id, edit)) return false
-        _state.update { it.copy(dashboardDraft = session.visibleItems()) }
+    internal fun stageWidgetSize(id: String, size: WidgetSize): Boolean {
+        val draft = dashboardFlowDraft ?: return false
+        val updated = DashboardFlowOperations.setWidgetSize(draft, id, size) ?: return false
+        dashboardFlowDraft = updated
+        _state.update { it.copy(dashboardDraft = updated) }
         return true
     }
 
-    internal fun stageWidgetRemoval(id: String): Boolean {
-        val session = dashboardEdit ?: return false
-        if (!session.remove(id)) return false
-        _state.update { it.copy(dashboardDraft = session.visibleItems()) }
+    internal fun stageReorderDashboardItem(id: String, delta: Int): Boolean {
+        val draft = dashboardFlowDraft ?: return false
+        val updated = DashboardFlowOperations.reorderItem(draft, id, delta) ?: return false
+        dashboardFlowDraft = updated
+        _state.update { it.copy(dashboardDraft = updated) }
         return true
     }
+
+    internal fun stageMoveDashboardItemToPage(id: String, targetPage: Int): Boolean {
+        val draft = dashboardFlowDraft ?: return false
+        val updated = DashboardFlowOperations.moveToPage(draft, id, targetPage) ?: return false
+        dashboardFlowDraft = updated
+        _state.update { it.copy(dashboardDraft = updated) }
+        return true
+    }
+
+    internal fun stageItemRemoval(id: String): Boolean {
+        val draft = dashboardFlowDraft ?: return false
+        val updated = DashboardFlowOperations.removeItem(draft, id) ?: return false
+        dashboardFlowDraft = updated
+        _state.update { it.copy(dashboardDraft = updated) }
+        return true
+    }
+
+    internal fun stageWidgetRemoval(id: String): Boolean = stageItemRemoval(id)
 
     internal fun cancelDashboardEdit() {
         dashboardEdit = null
+        dashboardFlowDraft = null
+        dashboardFlowDraftOriginal = null
         _state.update { it.copy(dashboardDraft = null) }
     }
 
     internal fun finishDashboardEdit(): DashboardEditStatus {
-        val session = dashboardEdit ?: return DashboardEditStatus.FAILED
-        val saved = session.commit(workspace.dashboardItems, ::saveDashboard)
+        val draft = dashboardFlowDraft ?: return DashboardEditStatus.FAILED
+        val original = dashboardFlowDraftOriginal
+        val saved = original == workspace.dashboardItems && (draft == original || saveDashboard(draft))
         dashboardEdit = null
+        dashboardFlowDraft = null
+        dashboardFlowDraftOriginal = null
         showDashboard(_state.value.columns)
         return if (saved) DashboardEditStatus.SAVED else DashboardEditStatus.FAILED
     }
 
     fun onDrawerToggle(open: Boolean) {
-        if (open && dashboardEdit != null) return
+        if (open && dashboardFlowDraft != null) return
         _state.update { current ->
             current.copy(
                 drawerOpen = open,
@@ -486,29 +552,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun restoreDashboard(columns: Int) {
-        if (recoveryRequired == null) {
-            val repaired = dashboard(columns).repair(workspace.dashboardItems)
-            if (repaired != workspace.dashboardItems) {
-                saveDashboard(repaired)
-            }
-        }
+        // Dynamic flow mode renders all saved items without dropping items to unplaced.
         showDashboard(columns)
-    }
-
-    private fun editDashboard(change: DashboardChange): DashboardEditStatus = when (change) {
-        is DashboardChange.Success -> {
-            if (saveDashboard(change.items)) {
-                dashboardEdit = null
-                showDashboard(_state.value.columns)
-                DashboardEditStatus.SAVED
-            } else {
-                DashboardEditStatus.FAILED
-            }
-        }
-        is DashboardChange.Rejected -> when (change.reason) {
-            PlacementFailure.NO_SPACE -> DashboardEditStatus.FULL
-            else -> DashboardEditStatus.FAILED
-        }
     }
 
     private fun saveDashboard(items: List<DashboardItem>): Boolean {
@@ -528,35 +573,65 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun showDashboard(columns: Int) {
-        val (placed, unplaced) = dashboard(columns).displayItems(workspace.dashboardItems)
         _state.update {
             it.copy(
                 columns = columns,
-                dashboardItems = placed,
+                dashboardItems = workspace.dashboardItems,
                 dashboardDraft = null,
-                unplacedDashboardItems = unplaced,
+                unplacedDashboardItems = emptyList(),
                 categoryWidgets = groupCategoryWidgets(),
                 dashboardPageNames = workspace.dashboardPageNames,
+                dashboardPinnedBottomPages = workspace.dashboardPinnedBottomPages,
                 categories = workspace.categories(),
             )
         }
         updateSuggestions()
     }
 
+    private fun effectiveUsageFor(storedId: StoredAppId): AppUsage? {
+        val base = usageByApp[storedId] ?: return null
+        val local = localLaunchesSinceRefresh[storedId] ?: return base
+        val (extraCount, lastLocalAt) = local
+        return base.copy(
+            launchCount = base.launchCount + extraCount,
+            lastUsedAtMillis = maxOf(base.lastUsedAtMillis ?: 0L, lastLocalAt),
+        )
+    }
+
+    private fun recordLocalLaunch(appId: AppId) {
+        val storedId = appId.toStoredAppId()
+        val now = System.currentTimeMillis()
+        val prev = localLaunchesSinceRefresh[storedId]
+        localLaunchesSinceRefresh[storedId] = ((prev?.first ?: 0) + 1) to now
+        updateSuggestions()
+    }
+
     private fun updateSuggestions() {
         suggestionExpiryJob?.cancel()
         suggestionExpiryJob = null
-        if (!suggestionUsageLoaded) return
         val nowMillis = System.currentTimeMillis()
         val current = _state.value
         val pinned = workspace.dashboardItems.filterIsInstance<DashboardItem.AppShortcut>()
             .map { AppId(it.appId.componentName, it.appId.userSerial) }
-        // Dock apps are already one tap away on every page, so they never become suggestions
-        // either — otherwise they would duplicate between the dock and the suggestion slots.
+        // Dock apps are already one tap away on every page, so they never duplicate here.
         val docked = workspace.dockApps.map { AppId(it.appId.componentName, it.appId.userSerial) }
         val excluded = pinned + docked
-        // Apps the user hid never become suggestions, even if they keep qualifying by use.
-        val hidden = _state.value.hiddenAppIds
+        val hidden = current.hiddenAppIds
+        val hasUsage = !current.showUsageAccessPrompt || localLaunchesSinceRefresh.isNotEmpty()
+        val allVisibleUsage = usageByApp.entries
+            .filterNot { (storedId, _) -> encodeHiddenAppKey(storedId) in hidden }
+            .mapNotNull { (storedId, _) -> effectiveUsageFor(storedId) }
+        val rankedFrequency = rankFrequencyApps(
+            apps = allVisibleUsage,
+            excluded = excluded,
+            nowMillis = nowMillis,
+            usageEnabled = hasUsage,
+        ).mapNotNull { current.appsById[it.appId.toStoredAppId()] }
+
+        if (!suggestionUsageLoaded) {
+            _state.update { it.copy(frequencyApps = rankedFrequency) }
+            return
+        }
         val visibleUsage = suggestionUsage.filterNot { encodeHiddenAppKey(it.appId.toStoredAppId()) in hidden }
         val slots = arrangeSuggestions(suggestionSlots, visibleUsage, excluded, nowMillis, current.columns)
         val slotIds = slots.map { it?.appId }
@@ -565,7 +640,10 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             preferencesStore.suggestionSlots = slotIds.map { it?.toStoredAppId() }
         }
         _state.update {
-            it.copy(suggestionSlots = slots.map { app -> app?.let { current.appsById[app.appId.toStoredAppId()] } })
+            it.copy(
+                frequencyApps = rankedFrequency,
+                suggestionSlots = slots.map { app -> app?.let { current.appsById[app.appId.toStoredAppId()] } },
+            )
         }
         val nextExpiry = slots.filterNotNull().minOfOrNull { checkNotNull(it.lastUsedAtMillis) + SUGGESTION_INACTIVITY_MS }
         if (nextExpiry != null) {
@@ -619,6 +697,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                 packageName = app.component.packageName,
                 appId = app.id,
                 launch = {
+                    recordLocalLaunch(app.id)
                     runCatching {
                         launcherApps.startMainActivity(app.component, app.userHandle, null, null)
                     }
@@ -630,9 +709,10 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             // Usage events only cover this process's user, so other profiles rank by label.
             val usage = usageByPackage[app.component.packageName]
                 ?.takeIf { hasUsageAccess && app.userHandle == currentUser }
-            app.id to AppUsage(app.id, app.label, usage?.lastUsedAtMillis, usage?.launchCount ?: 0)
+            app.id to AppUsage(app.id, app.label, usage?.lastUsedAtMillis, usage?.foregroundVisits ?: usage?.launchCount ?: 0)
         }
         this.usageByApp = usageByApp.mapKeys { it.key.toStoredAppId() }
+        if (hasUsageAccess) localLaunchesSinceRefresh.clear()
         iconColors.clear()
         fun ranked(apps: List<AppUsage>) =
             UsageRanking.rank(apps, nowMillis, enabled = hasUsageAccess)

@@ -46,7 +46,8 @@ class WorkspaceFileStoreTest {
                     appWidgetId = 17,
                     provider = "com.widgets/.WeatherProvider",
                     position = GridPosition(1, 0, 0),
-                    span = GridSpan(3, 2)
+                    span = GridSpan(3, 2),
+                    widgetSize = WidgetSize.LARGE
                 )
             ),
             categoryOverrides = mapOf(appId to "work-and-finance"),
@@ -60,7 +61,8 @@ class WorkspaceFileStoreTest {
                 )
             ),
             dashboardPageNames = mapOf(0 to "Home", 2 to "Work \"stuff\""),
-            customCategories = listOf(CustomCategory("custom:farm", "Farm"))
+            customCategories = listOf(CustomCategory("custom:farm", "Farm")),
+            dashboardPinnedBottomPages = setOf(0, 2)
         )
 
         assertEquals(WorkspaceSaveResult.Saved, store.save(expected))

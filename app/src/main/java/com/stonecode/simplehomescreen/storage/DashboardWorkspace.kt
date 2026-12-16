@@ -125,7 +125,11 @@ internal class DashboardWorkspace(
         }
         return when (result) {
             is PlacementResult.Success -> {
-                val replacement = result.layout.items.first { it.id == id }.toStored()
+                val original = items[index]
+                val raw = result.layout.items.first { it.id == id }.toStored()
+                val replacement = if (raw is DashboardItem.Widget && original is DashboardItem.Widget) {
+                    raw.copy(widgetSize = original.widgetSize)
+                } else raw
                 DashboardChange.Success(items.toMutableList().apply { set(index, replacement) })
             }
             is PlacementResult.Rejected -> DashboardChange.Rejected(result.reason)
@@ -173,7 +177,10 @@ internal class DashboardWorkspace(
             val result = position?.let { engine.place(layout, item.toPlacement(it, span)) }
             repaired[index] = if (result is PlacementResult.Success) {
                 layout = result.layout
-                layout.items.last().toStored()
+                val raw = layout.items.last().toStored()
+                if (raw is DashboardItem.Widget && item is DashboardItem.Widget) {
+                    raw.copy(widgetSize = item.widgetSize)
+                } else raw
             } else {
                 // Older versions had no capacity limit. Keep anything that cannot fit, without
                 // silently promoting it into a cell later when a user removes a different item.

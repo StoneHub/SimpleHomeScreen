@@ -14,14 +14,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.AlertDialog
@@ -29,7 +28,6 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -49,24 +47,22 @@ import com.stonecode.simplehomescreen.storage.IconSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 import com.stonecode.simplehomescreen.storage.NavigationLayout
-import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material3.Icon
+import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.stonecode.simplehomescreen.R
-import com.stonecode.simplehomescreen.storage.DashboardEdit
+import com.stonecode.simplehomescreen.domain.inferWidgetSize
 import com.stonecode.simplehomescreen.storage.DashboardItem
 import com.stonecode.simplehomescreen.storage.dashboardPageCount
 import com.stonecode.simplehomescreen.storage.encodeHiddenAppKey
@@ -119,8 +115,6 @@ fun HomeScreen(
     }
 
     val density = LocalDensity.current
-    val screenWidth = LocalConfiguration.current.screenWidthDp.dp
-    var pagerSize by remember { mutableStateOf(IntSize.Zero) }
 
     fun showMessage(message: Int) {
         Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
@@ -144,14 +138,14 @@ fun HomeScreen(
         state.dockApps.mapNotNull { it.appId }.map { it.toStoredAppId() }.toSet()
     }
 
-    fun dashboardAction(app: AppTile): DashboardMenuAction? {
+    fun dashboardAction(app: AppTile, targetDashboardPage: Int = 0): DashboardMenuAction? {
         val id = app.appId ?: return null
         val storedId = id.toStoredAppId()
         // A hidden app cannot be pinned to the dashboard; hideAction already offers "Show on dashboard".
         if (encodeHiddenAppKey(storedId) in state.hiddenAppIds) return null
         val shortcut = pinnedApps[storedId]
         return if (shortcut == null) {
-            DashboardMenuAction(R.string.dashboard_add_app) { reportEdit(viewModel.onAppPinned(id)) }
+            DashboardMenuAction(R.string.dashboard_add_app) { reportEdit(viewModel.onAppPinned(id, targetDashboardPage)) }
         } else {
             DashboardMenuAction(R.string.dashboard_remove_app) {
                 reportEdit(viewModel.onDashboardItemRemoved(shortcut.id))
@@ -183,8 +177,8 @@ fun HomeScreen(
     }
 
     fun removeDashboardItem(item: DashboardItem) {
-        if (editingDashboard && item is DashboardItem.Widget) {
-            if (!viewModel.stageWidgetRemoval(item.id)) {
+        if (editingDashboard) {
+            if (!viewModel.stageItemRemoval(item.id)) {
                 showMessage(R.string.dashboard_invalid_drop)
             }
             return
@@ -197,13 +191,15 @@ fun HomeScreen(
     }
 
     val pendingWidgetId = rememberSaveable { mutableIntStateOf(AppWidgetManager.INVALID_APPWIDGET_ID) }
-    // Null places the pending widget on the dashboard; otherwise on that category page.
+    // Null places the pending widget on a dashboard page; otherwise on that category page.
     var pendingWidgetCategory by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingWidgetDashboardPage by rememberSaveable { mutableIntStateOf(0) }
 
     fun finishPending(keepWidget: Boolean = false) {
         val id = pendingWidgetId.intValue
         pendingWidgetId.intValue = AppWidgetManager.INVALID_APPWIDGET_ID
         pendingWidgetCategory = null
+        pendingWidgetDashboardPage = 0
         if (!keepWidget && id != AppWidgetManager.INVALID_APPWIDGET_ID) {
             widgetController.deleteId(id)
         }
@@ -239,16 +235,20 @@ fun HomeScreen(
             reportEdit(status)
             return
         }
-        val columns = viewModel.state.value.columns
-        val span = with(density) {
-            // An activity recreated during widget setup can get the result before its first layout.
-            val width = if (pagerSize.width > 0) pagerSize.width.toDp() else screenWidth
-            val iconSize = viewModel.state.value.pageIconSizes[dashboardPageKey(0)] ?: IconSize.MEDIUM
-            val metrics = dashboardMetrics(width, pagerSize.height.toDp(), columns, iconSize)
-            // Provider XML uses dp; AppWidgetManager returns the resolved pixel dimensions.
-            widgetSpan(info.minWidth.toDp(), info.minHeight.toDp(), metrics.cell, columns, metrics.fitRows)
+        val size = with(density) {
+            inferWidgetSize(
+                minWidthDp = info.minWidth.toDp().value.roundToInt(),
+                minHeightDp = info.minHeight.toDp().value.roundToInt(),
+                targetCellWidth = info.targetCellWidth,
+                targetCellHeight = info.targetCellHeight,
+            )
         }
-        val status = viewModel.onWidgetPlaced(id, info.provider.flattenToString(), span)
+        val status = viewModel.onWidgetPlaced(
+            id = id,
+            provider = info.provider.flattenToString(),
+            size = size,
+            page = pendingWidgetDashboardPage,
+        )
         finishPending(keepWidget = status == DashboardEditStatus.SAVED)
         reportEdit(status)
     }
@@ -296,11 +296,12 @@ fun HomeScreen(
         )
     }
 
-    fun startWidgetPicker(category: CategoryId? = null) {
+    fun startWidgetPicker(category: CategoryId? = null, dashboardPage: Int = 0) {
         if (pendingWidgetId.intValue != AppWidgetManager.INVALID_APPWIDGET_ID) return
         val id = widgetController.allocateId()
         pendingWidgetId.intValue = id
         pendingWidgetCategory = category?.value
+        pendingWidgetDashboardPage = dashboardPage
         launchWidgetActivity {
             pickLauncher.launch(Intent(AppWidgetManager.ACTION_APPWIDGET_PICK).apply {
                 putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
@@ -440,7 +441,6 @@ fun HomeScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
-                        .onSizeChanged { pagerSize = it }
                 ) { page ->
                     val pageKey = if (page < dashboardPages) {
                         dashboardPageKey(page)
@@ -456,11 +456,11 @@ fun HomeScreen(
                             pageCount = dashboardPages,
                             onPageSelected = { pagerState.requestScrollToPage(it) },
                             controller = widgetController,
-                            suggestionAction = ::dashboardAction,
+                            suggestionAction = { app -> dashboardAction(app, targetDashboardPage = page) },
                             dockAction = ::dockAction,
                             hideAction = ::hideAction,
                             onRemove = ::removeDashboardItem,
-                            onAddWidget = { startWidgetPicker() },
+                            onAddWidget = { startWidgetPicker(dashboardPage = page) },
                             onEdit = viewModel::startDashboardEdit,
                             onDone = {
                                 val before = state.dashboardItems.filterIsInstance<DashboardItem.Widget>()
@@ -478,20 +478,26 @@ fun HomeScreen(
                                 reportEdit(status)
                             },
                             onCancel = ::cancelEdit,
-                            canStage = viewModel::canStageDashboardEdit,
-                            onStage = { id, edit ->
-                                val staged = viewModel.stageDashboardEdit(id, edit)
-                                if (staged && edit is DashboardEdit.MoveToPage) {
-                                    pagerState.requestScrollToPage(edit.page)
+                            onWidgetSize = { id, size -> viewModel.stageWidgetSize(id, size) },
+                            onReorderItem = { id, delta -> viewModel.stageReorderDashboardItem(id, delta) },
+                            onMoveItemToPage = { id, targetPage ->
+                                if (viewModel.stageMoveDashboardItemToPage(id, targetPage)) {
+                                    pagerState.requestScrollToPage(targetPage)
                                 }
-                                staged
                             },
-                            onRejected = { showMessage(R.string.dashboard_invalid_drop) },
                             pageName = state.dashboardPageNames[page].orEmpty(),
                             onRename = { name -> reportEdit(viewModel.renameDashboardPage(page, name)) },
+                            pinnedAtBottom = page in state.dashboardPinnedBottomPages,
+                            onTogglePinnedPosition = {
+                                reportEdit(
+                                    viewModel.setDashboardPinnedBottom(
+                                        page = page,
+                                        pinnedAtBottom = page !in state.dashboardPinnedBottomPages,
+                                    ),
+                                )
+                            },
                             iconSize = pageIconSize,
                             onIconSize = { viewModel.setPageIconSize(pageKey, it) },
-                            onFitRows = if (page == 0) viewModel::onDashboardFitRows else ({}),
                             onAutoSort = { mode ->
                                 val usageBased = mode != AppSortMode.ALPHABETICAL && mode != AppSortMode.ICON_COLOR
                                 if (usageBased && state.showUsageAccessPrompt) {
@@ -509,7 +515,7 @@ fun HomeScreen(
                             widgets = category?.let(state.categoryWidgets::get).orEmpty(),
                             columns = state.columns,
                             controller = widgetController,
-                            dashboardAction = ::dashboardAction,
+                            dashboardAction = { app -> dashboardAction(app, targetDashboardPage = 0) },
                             dockAction = ::dockAction,
                             hideAction = ::hideAction,
                             onAddWidget = { startWidgetPicker(category) },
@@ -542,17 +548,25 @@ fun HomeScreen(
                     }
 
                     if (preferences.navigationLayout == NavigationLayout.MINIMAL) {
-                        PageIndicator(
-                            pageCount = pageCount,
-                            currentPage = currentPage,
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            AllAppsStripButton(
+                                enabled = true,
+                                compact = true,
+                                onClick = { viewModel.onDrawerToggle(true) },
+                            )
+                            PageIndicator(
+                                pageCount = pageCount,
+                                currentPage = currentPage,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Spacer(Modifier.width(40.dp))
+                        }
                     }
-                    // v0.3.0: the floating "All Apps" button is retired; a swipe up anywhere
-                    // on the home screen opens the drawer (see drawerSwipe above). This compact
-                    // pill stays as a tappable affordance + visual hint that the drawer lives
-                    // below. It no longer reserves a full-width 48dp row.
-                    DrawerHandlePill(onClick = { viewModel.onDrawerToggle(true) })
                 }
 
                 if (preferences.navigationLayout == NavigationLayout.CATEGORY_STRIP) {
@@ -562,15 +576,31 @@ fun HomeScreen(
                         listOf(StripEntry(dashboardLabel, DashboardStripIcon)) +
                             categories.map { StripEntry(it.title, categoryIcon(it.category)) }
                     }
-                    CategoryStrip(
-                        entries = entries,
-                        selected = selected,
-                        enabled = !editingDashboard,
-                        onSelect = { index ->
-                            val target = if (index == 0) 0 else dashboardPages + index - 1
-                            scope.launch { pagerState.animateScrollToPage(target) }
-                        },
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        AllAppsStripButton(
+                            enabled = !editingDashboard,
+                            compact = false,
+                            onClick = { viewModel.onDrawerToggle(true) },
+                        )
+                        CategoryStrip(
+                            entries = entries,
+                            selected = selected,
+                            enabled = !editingDashboard,
+                            visibleTabs = preferences.stripVisibleTabs,
+                            outerPadding = PaddingValues(0.dp),
+                            onSelect = { index ->
+                                val target = if (index == 0) 0 else dashboardPages + index - 1
+                                scope.launch { pagerState.animateScrollToPage(target) }
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                 }
             }
         }
@@ -579,7 +609,7 @@ fun HomeScreen(
         AppDrawer(
             visible = state.drawerOpen,
             apps = state.apps,
-            suggestions = state.suggestionSlots.filterNotNull(),
+            suggestions = state.frequencyApps.take(state.columns * 2),
             searchQuery = state.searchQuery,
             searchResults = state.searchResults,
             onDismiss = { viewModel.onDrawerToggle(false) },
@@ -591,8 +621,14 @@ fun HomeScreen(
                     viewModel.startDashboardEdit()
                 }
             }),
-            onAddWidget = { startWidgetPicker() },
-            dashboardAction = ::dashboardAction,
+            onAddWidget = {
+                val targetPage = if (categoryIndex < 0) currentPage else 0
+                startWidgetPicker(dashboardPage = targetPage)
+            },
+            dashboardAction = { app ->
+                val targetPage = if (categoryIndex < 0) currentPage else 0
+                dashboardAction(app, targetDashboardPage = targetPage)
+            },
             dockAction = ::dockAction,
             hideAction = ::hideAction
         )
@@ -715,37 +751,34 @@ private fun UsageAccessCallout(
 }
 
 /**
- * v0.3.0: compact pill at the bottom of the home screen. The whole home screen is a
- * swipe-up target that opens the app drawer (see [DrawerSwipe]); this pill is the tappable
- * fallback and a visual hint that the drawer is one gesture away. Replaces the old
- * full-width "All Apps" text button.
+ * Compact glass All Apps icon button placed directly to the left of the bottom navigation bar.
+ * Swipe up anywhere on the home screen also opens the drawer.
  */
 @Composable
-private fun DrawerHandlePill(onClick: () -> Unit) {
+private fun AllAppsStripButton(
+    enabled: Boolean,
+    compact: Boolean,
+    onClick: () -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
-    val highlight = Glass.highlight()
+    val shape = RoundedCornerShape(32.dp)
+    val sizeModifier = if (compact) {
+        Modifier.size(40.dp)
+    } else {
+        Modifier.size(64.dp)
+    }
     Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp),
+        modifier = sizeModifier
+            .glass(shape)
+            .clip(shape)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Surface(
-            onClick = onClick,
-            shape = RoundedCornerShape(50),
-            color = highlight,
-        ) {
-            Box(
-                modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Search,
-                    contentDescription = stringResource(R.string.drawer_all_apps),
-                    tint = colors.onSurface.copy(alpha = 0.72f),
-                    modifier = Modifier.size(18.dp),
-                )
-            }
-        }
+        Icon(
+            imageVector = Icons.Rounded.Apps,
+            contentDescription = stringResource(R.string.drawer_all_apps),
+            tint = if (enabled) colors.onSurface.copy(alpha = 0.86f) else colors.onSurfaceVariant.copy(alpha = 0.38f),
+            modifier = Modifier.size(if (compact) 20.dp else 22.dp),
+        )
     }
 }

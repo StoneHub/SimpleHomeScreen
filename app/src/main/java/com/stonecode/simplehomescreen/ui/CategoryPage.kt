@@ -78,7 +78,14 @@ internal fun CategoryPage(
     val itemCoordinates = remember { mutableMapOf<Any, LayoutCoordinates>() }
     var gridCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
 
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .pinchToZoom(
+                onZoomIn = { onIconSize(iconSize.zoomIn()) },
+                onZoomOut = { onIconSize(iconSize.zoomOut()) },
+            ),
+    ) {
         val widgetWidth = maxWidth - PagePadding * 2
         LazyVerticalGrid(
             columns = GridCells.Fixed(iconSize.columns(columns)),
