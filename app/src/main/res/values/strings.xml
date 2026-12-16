@@ -108,7 +108,24 @@
     <string name="dashboard_next_page">Next Dashboard page</string>
     <string name="dashboard_move_to_previous_page">Move to previous Dashboard page</string>
     <string name="dashboard_move_to_next_page">Move to next Dashboard page</string>
+    <string name="icon_size_extra_small">Extra small icons</string>
     <string name="icon_size_small">Small icons</string>
     <string name="icon_size_medium">Medium icons</string>
     <string name="icon_size_large">Large icons</string>
+    <string name="icon_size_extra_large">Extra large icons</string>
+    <string name="dashboard_pinned">Pinned</string>
+    <string name="dashboard_frequent_apps">Frequent apps</string>
+    <string name="dashboard_pinned_at_bottom">Pinned at bottom</string>
+    <string name="dashboard_pinned_at_top">Pinned at top</string>
+    <string name="dashboard_add_page">Add dashboard page</string>
+    <string name="widget_size_small">S</string>
+    <string name="widget_size_medium">M</string>
+    <string name="widget_size_large">L</string>
+    <string name="widget_size_small_desc">Small widget</string>
+    <string name="widget_size_medium_desc">Medium widget</string>
+    <string name="widget_size_large_desc">Large widget</string>
+    <string name="move_earlier">Move earlier</string>
+    <string name="move_later">Move later</string>
+    <string name="settings_strip_tabs">Bottom bar tabs</string>
+    <string name="settings_strip_tabs_count">%d tabs visible</string>
 </resources>

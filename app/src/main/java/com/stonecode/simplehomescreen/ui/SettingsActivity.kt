@@ -101,6 +101,7 @@ fun SettingsScreen(
             // Appearance Section
             SettingsSection(title = stringResource(R.string.settings_appearance_section)) {
                 NavigationLayoutOptions(preferencesStore)
+                StripVisibleTabsSlider(preferencesStore)
                 // Grid columns slider
                 GridColumnsSlider(preferencesStore)
             }
@@ -166,6 +167,37 @@ private fun NavigationLayoutOptions(preferencesStore: PreferencesStore) {
                 Text(stringResource(label), Modifier.padding(start = 12.dp))
             }
         }
+    }
+}
+
+@Composable
+private fun StripVisibleTabsSlider(preferencesStore: PreferencesStore) {
+    var sliderValue by remember { mutableFloatStateOf(preferencesStore.stripVisibleTabs.toFloat()) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+    ) {
+        Text(
+            text = stringResource(R.string.settings_strip_tabs),
+            style = MaterialTheme.typography.bodyLarge
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = stringResource(R.string.settings_strip_tabs_count, sliderValue.toInt()),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Slider(
+            value = sliderValue,
+            onValueChange = { sliderValue = it },
+            onValueChangeFinished = {
+                preferencesStore.stripVisibleTabs = sliderValue.toInt()
+            },
+            valueRange = PreferencesStore.MIN_STRIP_VISIBLE_TABS.toFloat()..PreferencesStore.MAX_STRIP_VISIBLE_TABS.toFloat(),
+            steps = PreferencesStore.MAX_STRIP_VISIBLE_TABS - PreferencesStore.MIN_STRIP_VISIBLE_TABS - 1
+        )
     }
 }
 

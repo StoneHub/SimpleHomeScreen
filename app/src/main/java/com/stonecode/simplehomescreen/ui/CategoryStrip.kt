@@ -9,6 +9,7 @@ import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -56,9 +58,43 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.stonecode.simplehomescreen.domain.CategoryId
+import com.stonecode.simplehomescreen.storage.PreferencesStore
 import kotlinx.coroutines.launch
 
 internal data class StripEntry(val title: String, val icon: ImageVector)
+
+internal data class StripMetrics(
+    val spacingDp: Float,
+    val iconDp: Float,
+    val unselectedWidthDp: Float,
+    val selectedHorizontalPaddingDp: Float,
+    val labelMaxWidthDp: Float,
+)
+
+/**
+ * Computes tab widths and icon sizes so approximately [visibleTabs] tabs (one expanded selected
+ * tab plus `visibleTabs - 1` icon-only tabs) fit across [availableWidthDp].
+ */
+internal fun computeStripMetrics(availableWidthDp: Float, visibleTabs: Int): StripMetrics {
+    val tabs = visibleTabs.coerceIn(
+        PreferencesStore.MIN_STRIP_VISIBLE_TABS,
+        PreferencesStore.MAX_STRIP_VISIBLE_TABS,
+    )
+    val spacing = if (tabs >= 8) 2f else 4f
+    val labelFraction = (0.30f - (tabs - 4) * 0.015f).coerceIn(0.18f, 0.30f)
+    val labelAllowance = (availableWidthDp * labelFraction).coerceIn(48f, 96f)
+    val unselectedWidth = ((availableWidthDp - labelAllowance - spacing * (tabs - 1)) / tabs)
+        .coerceIn(22f, 64f)
+    val icon = (unselectedWidth * 0.54f).coerceIn(15f, 24f)
+    val selectedPadding = (unselectedWidth * 0.28f).coerceIn(8f, 14f)
+    return StripMetrics(
+        spacingDp = spacing,
+        iconDp = icon,
+        unselectedWidthDp = unselectedWidth,
+        selectedHorizontalPaddingDp = selectedPadding,
+        labelMaxWidthDp = labelAllowance,
+    )
+}
 
 internal fun categoryIcon(id: CategoryId): ImageVector = when (id.value) {
     "games" -> Icons.Rounded.SportsEsports
@@ -89,6 +125,8 @@ internal fun CategoryStrip(
     enabled: Boolean,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    visibleTabs: Int = PreferencesStore.DEFAULT_STRIP_VISIBLE_TABS,
+    outerPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
 ) {
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -104,17 +142,21 @@ internal fun CategoryStrip(
             if (!fullyVisible) listState.animateScrollToItem((selected - 1).coerceAtLeast(0))
         }
     }
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .padding(outerPadding)
             .glass(RoundedCornerShape(32.dp)),
     ) {
+        val innerWidthDp = (maxWidth.value - 16f).coerceAtLeast(120f)
+        val metrics = remember(innerWidthDp, visibleTabs) {
+            computeStripMetrics(innerWidthDp, visibleTabs)
+        }
         LazyRow(
             state = listState,
             modifier = Modifier.fillMaxWidth().height(64.dp),
             contentPadding = PaddingValues(horizontal = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(metrics.spacingDp.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             itemsIndexed(entries, key = { index, entry -> "$index:${entry.title}" }) { index, entry ->
@@ -122,6 +164,7 @@ internal fun CategoryStrip(
                     entry = entry,
                     selected = index == selected,
                     enabled = enabled,
+                    metrics = metrics,
                     // The tab reaches its full width only once its label has expanded. A tab
                     // near the edge of the strip can end up partly outside it by then.
                     onLabelShown = { scope.launch { listState.reveal(index) } },
@@ -149,6 +192,7 @@ private fun StripItem(
     entry: StripEntry,
     selected: Boolean,
     enabled: Boolean,
+    metrics: StripMetrics,
     onLabelShown: () -> Unit,
     onClick: () -> Unit,
 ) {
@@ -174,37 +218,48 @@ private fun StripItem(
     LaunchedEffect(label.isIdle, label.currentState) {
         if (label.isIdle && label.currentState) labelShown()
     }
-    // v0.3.0: unselected tabs are compact icon-only capsules; only the active tab
-    // expands to show its label, so 6-7 categories stay visible without scrolling.
-    // The label's own expand and shrink is the only size animation: the capsule follows it.
-    Row(
-        modifier = Modifier
+    // Unselected tabs are compact icon-only capsules sized for the user's visible tab count;
+    // the active tab expands to show its label.
+    val sizeModifier = if (selected) {
+        Modifier
             .height(48.dp)
             .clip(RoundedCornerShape(24.dp))
             .background(container)
             .selectable(selected = selected, enabled = enabled, role = Role.Tab, onClick = onClick)
-            .padding(horizontal = if (selected) 14.dp else 13.dp),
+            .padding(horizontal = metrics.selectedHorizontalPaddingDp.dp)
+    } else {
+        Modifier
+            .width(metrics.unselectedWidthDp.dp)
+            .height(48.dp)
+            .clip(RoundedCornerShape(24.dp))
+            .background(container)
+            .selectable(selected = selected, enabled = enabled, role = Role.Tab, onClick = onClick)
+    }
+    Row(
+        modifier = sizeModifier,
+        horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
             entry.icon,
             contentDescription = if (selected) null else entry.title,
             tint = content,
-            modifier = Modifier.size(20.dp),
+            modifier = Modifier.size(metrics.iconDp.dp),
         )
         AnimatedVisibility(
             visibleState = label,
             enter = expandHorizontally(tween(220)),
             exit = shrinkHorizontally(tween(180)),
         ) {
-            Row {
-                Spacer(Modifier.width(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Spacer(Modifier.width(6.dp))
                 Text(
                     text = entry.title,
                     color = content,
                     style = MaterialTheme.typography.labelLarge,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = metrics.labelMaxWidthDp.dp),
                 )
             }
         }

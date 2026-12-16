@@ -19,23 +19,29 @@ internal val LocalIconSize = compositionLocalOf { IconSize.MEDIUM }
 
 internal val IconSize.iconDp: Dp
     get() = when (this) {
+        IconSize.EXTRA_SMALL -> 38.dp
         IconSize.SMALL -> 44.dp
         IconSize.MEDIUM -> 54.dp
         IconSize.LARGE -> 64.dp
+        IconSize.EXTRA_LARGE -> 74.dp
     }
 
-/** Category pages fit more columns with small icons and fewer with large ones. */
+/** Pages fit more columns with smaller icons and fewer with larger ones. */
 internal fun IconSize.columns(base: Int): Int = when (this) {
+    IconSize.EXTRA_SMALL -> base + 2
     IconSize.SMALL -> base + 1
     IconSize.MEDIUM -> base
     IconSize.LARGE -> base - 1
+    IconSize.EXTRA_LARGE -> base - 2
 }.coerceIn(3, 9)
 
 private val IconSize.label: Int
     get() = when (this) {
+        IconSize.EXTRA_SMALL -> R.string.icon_size_extra_small
         IconSize.SMALL -> R.string.icon_size_small
         IconSize.MEDIUM -> R.string.icon_size_medium
         IconSize.LARGE -> R.string.icon_size_large
+        IconSize.EXTRA_LARGE -> R.string.icon_size_extra_large
     }
 
 /** Long-press menu entries that set this page's icon size. */

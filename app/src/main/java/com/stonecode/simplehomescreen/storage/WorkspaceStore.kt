@@ -28,6 +28,24 @@ data class GridSpan(
     val rows: Int
 )
 
+/** Fixed physical size tier for a dashboard widget; independent of the app icon grid zoom. */
+enum class WidgetSize(val storageKey: String) {
+    SMALL("small"),
+    MEDIUM("medium"),
+    LARGE("large");
+
+    companion object {
+        fun fromStorageKey(key: String?): WidgetSize? =
+            entries.firstOrNull { it.storageKey == key }
+
+        fun fromSpan(span: GridSpan): WidgetSize = when {
+            span.rows >= 3 -> LARGE
+            span.columns <= 2 && span.rows <= 2 -> SMALL
+            else -> MEDIUM
+        }
+    }
+}
+
 sealed interface DashboardItem {
     val id: String
     val position: GridPosition
@@ -48,7 +66,8 @@ sealed interface DashboardItem {
         val provider: String?,
         override val position: GridPosition,
         override val span: GridSpan,
-        override val unplaced: Boolean = false
+        override val unplaced: Boolean = false,
+        val widgetSize: WidgetSize = WidgetSize.fromSpan(span)
     ) : DashboardItem
 }
 
@@ -91,7 +110,9 @@ data class Workspace(
      * Apps pinned to the persistent bottom dock, in display order. Empty means the dock is off;
      * the UI shows nothing until the user pins at least one app.
      */
-    val dockApps: List<DockShortcut> = emptyList()
+    val dockApps: List<DockShortcut> = emptyList(),
+    /** Dashboard pages whose pinned section (widgets + pinned apps) is anchored at the bottom. */
+    val dashboardPinnedBottomPages: Set<Int> = emptySet()
 ) {
     init {
         require(schemaVersion == CURRENT_SCHEMA_VERSION) {

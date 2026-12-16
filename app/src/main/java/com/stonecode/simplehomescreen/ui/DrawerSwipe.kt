@@ -64,10 +64,18 @@ internal class DrawerSwipe(
     /** How far the page, the pager or the strip actually scrolled during that gesture. */
     private var scrolled = Offset.Zero
 
+    /** True once a second pointer joined this gesture (e.g. pinch-to-zoom). */
+    private var multiTouch = false
+
     fun onGestureStart() {
         travelUp = 0f
         travelSideways = 0f
         scrolled = Offset.Zero
+        multiTouch = false
+    }
+
+    fun onMultiTouch() {
+        multiTouch = true
     }
 
     /** [fromDown] is where the finger is now, relative to where it went down. */
@@ -88,7 +96,7 @@ internal class DrawerSwipe(
         // The dashboard grid can come out a pixel taller than its page from rounding, which
         // makes the page scroll by that pixel. That is not the page using the gesture.
         val nothingMoved = abs(scrolled.x) <= scrollTolerancePx && abs(scrolled.y) <= scrollTolerancePx
-        val swipedUp = nothingMoved && mostlyUpward && travelUp >= thresholdPx + touchSlopPx
+        val swipedUp = !multiTouch && nothingMoved && mostlyUpward && travelUp >= thresholdPx + touchSlopPx
         onGestureStart()
         if (swipedUp) onOpen()
         return Velocity.Zero
@@ -96,7 +104,7 @@ internal class DrawerSwipe(
 
     /** A vertical drag that no child consumed, finished with [distanceUp] of travel past slop. */
     fun onDragEnd(distanceUp: Float) {
-        if (mostlyUpward && distanceUp >= thresholdPx) onOpen()
+        if (!multiTouch && mostlyUpward && distanceUp >= thresholdPx) onOpen()
     }
 }
 
@@ -129,8 +137,9 @@ internal fun Modifier.drawerSwipe(swipe: DrawerSwipe, enabled: Boolean = true): 
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                     swipe.onGestureStart()
                     do {
-                        val change = awaitPointerEvent(PointerEventPass.Initial).changes
-                            .firstOrNull { it.id == down.id }
+                        val changes = awaitPointerEvent(PointerEventPass.Initial).changes
+                        if (changes.count { it.pressed } > 1) swipe.onMultiTouch()
+                        val change = changes.firstOrNull { it.id == down.id }
                         if (change != null) swipe.onGestureTravel(change.position - down.position)
                     } while (change != null && change.pressed)
                 }

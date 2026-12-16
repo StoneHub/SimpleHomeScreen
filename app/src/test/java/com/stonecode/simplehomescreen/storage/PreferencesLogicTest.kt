@@ -70,4 +70,14 @@ class PreferencesLogicTest {
         assertEquals(emptyList<StoredAppId?>(), decodeSuggestionSlots(null))
         assertEquals(listOf(null, null), decodeSuggestionSlots("garbage\nx:noslash"))
     }
+
+    @Test
+    fun iconSizeStepsUpAndDownWithinBounds() {
+        assertEquals(IconSize.SMALL, IconSize.MEDIUM.zoomOut())
+        assertEquals(IconSize.EXTRA_SMALL, IconSize.SMALL.zoomOut())
+        assertEquals(IconSize.EXTRA_SMALL, IconSize.EXTRA_SMALL.zoomOut())
+        assertEquals(IconSize.LARGE, IconSize.MEDIUM.zoomIn())
+        assertEquals(IconSize.EXTRA_LARGE, IconSize.LARGE.zoomIn())
+        assertEquals(IconSize.EXTRA_LARGE, IconSize.EXTRA_LARGE.zoomIn())
+    }
 }
