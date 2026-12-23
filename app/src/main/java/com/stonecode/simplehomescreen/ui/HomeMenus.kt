@@ -1,11 +1,15 @@
 package com.stonecode.simplehomescreen.ui
 
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.LauncherApps
 import android.net.Uri
-import android.provider.Settings
+import android.os.UserHandle
+import android.os.UserManager
 import com.stonecode.simplehomescreen.R
 import com.stonecode.simplehomescreen.domain.AppCategory
+import com.stonecode.simplehomescreen.domain.AppId
 import com.stonecode.simplehomescreen.domain.CategoryId
 import com.stonecode.simplehomescreen.storage.CUSTOM_CATEGORY_PREFIX
 import com.stonecode.simplehomescreen.storage.CategoryWidget
@@ -52,8 +56,8 @@ internal class HomeMenus(
         val hideOrShow = if (hidden) R.string.unhide_app else R.string.hide_app
         add(MenuAction(hideOrShow) { context.report(viewModel.toggleAppHidden(appId)) })
         add(MenuAction(R.string.move_to_category) { showDialog(HomeDialog.MoveApp(app)) })
-        add(MenuAction(R.string.app_info) { openFor(appId.packageName, Settings.ACTION_APPLICATION_DETAILS_SETTINGS) })
-        add(MenuAction(R.string.uninstall) { openFor(appId.packageName, Intent.ACTION_DELETE) })
+        add(MenuAction(R.string.app_info) { openAppInfo(appId) })
+        add(MenuAction(R.string.uninstall) { uninstall(appId) })
     }
 
     fun forDashboardPage(page: Int): List<MenuAction> = buildList {
@@ -99,8 +103,22 @@ internal class HomeMenus(
         )
     }
 
-    private fun openFor(packageName: String, action: String) {
-        val intent = Intent(action, Uri.fromParts("package", packageName, null))
-        context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    /** Does nothing when the profile of the app is gone or locked, like a failed launch. It never falls back to the personal app. */
+    private fun openAppInfo(appId: AppId) {
+        val user = userOf(appId) ?: return
+        val component = ComponentName.unflattenFromString(appId.componentName) ?: return
+        val launcherApps = context.getSystemService(LauncherApps::class.java)
+        runCatching { launcherApps.startAppDetailsActivity(component, user, null, null) }
     }
+
+    private fun uninstall(appId: AppId) {
+        val user = userOf(appId) ?: return
+        val intent = Intent(Intent.ACTION_DELETE, Uri.fromParts("package", appId.packageName, null))
+            .putExtra(Intent.EXTRA_USER, user)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { context.startActivity(intent) }
+    }
+
+    private fun userOf(appId: AppId): UserHandle? =
+        context.getSystemService(UserManager::class.java).getUserForSerialNumber(appId.userSerial)
 }
