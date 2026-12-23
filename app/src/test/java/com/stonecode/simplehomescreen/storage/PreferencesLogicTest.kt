@@ -64,14 +64,6 @@ class PreferencesLogicTest {
     }
 
     @Test
-    fun suggestionSlotsRoundTripWithGaps() {
-        val slots = listOf(StoredAppId("com.a/.Main", 0), null, StoredAppId("com.b/com.b.Home", 10), null)
-        assertEquals(slots, decodeSuggestionSlots(encodeSuggestionSlots(slots)))
-        assertEquals(emptyList<StoredAppId?>(), decodeSuggestionSlots(null))
-        assertEquals(listOf(null, null), decodeSuggestionSlots("garbage\nx:noslash"))
-    }
-
-    @Test
     fun iconSizeStepsUpAndDownWithinBounds() {
         assertEquals(IconSize.SMALL, IconSize.MEDIUM.zoomOut())
         assertEquals(IconSize.EXTRA_SMALL, IconSize.SMALL.zoomOut())

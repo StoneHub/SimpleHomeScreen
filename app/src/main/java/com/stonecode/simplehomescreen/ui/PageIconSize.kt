@@ -1,21 +1,9 @@
 package com.stonecode.simplehomescreen.ui
 
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.compositionLocalOf
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.stonecode.simplehomescreen.R
 import com.stonecode.simplehomescreen.storage.IconSize
-
-/** Icon size for the page being drawn; each page chooses its own. */
-internal val LocalIconSize = compositionLocalOf { IconSize.MEDIUM }
 
 internal val IconSize.iconDp: Dp
     get() = when (this) {
@@ -44,22 +32,16 @@ private val IconSize.label: Int
         IconSize.EXTRA_LARGE -> R.string.icon_size_extra_large
     }
 
-/** Long-press menu entries that set this page's icon size. */
-@Composable
-internal fun IconSizeMenuItems(current: IconSize, onSelect: (IconSize) -> Unit) {
-    HorizontalDivider()
-    IconSize.entries.forEach { size ->
-        DropdownMenuItem(
-            text = { Text(stringResource(size.label)) },
-            trailingIcon = if (size == current) {
-                { Icon(Icons.Default.Check, contentDescription = null) }
-            } else {
-                null
-            },
+/** Menu entries that set a page's icon size. */
+internal fun iconSizeActions(current: IconSize, onSelect: (IconSize) -> Unit): List<MenuAction> =
+    IconSize.entries.map { size ->
+        MenuAction(
+            label = size.label,
+            checked = size == current,
+            startsGroup = size == IconSize.entries.first(),
             onClick = { onSelect(size) },
         )
     }
-}
 
 internal fun dashboardPageKey(page: Int) = "dashboard:$page"
 internal fun categoryPageKey(category: String) = "category:$category"

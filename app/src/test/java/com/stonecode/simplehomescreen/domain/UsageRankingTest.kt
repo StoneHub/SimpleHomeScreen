@@ -10,12 +10,14 @@ class UsageRankingTest {
     @Test
     fun `recent and frequent usage both contribute to score`() {
         val unused = usage("unused")
-        val recent = usage("recent", lastUsedAtMillis = now)
-        val frequent = usage("frequent", launchCount = 30)
+        val onceLongAgo = usage("once, long ago", visits = listOf(0L))
+        val onceNow = usage("once, now", visits = listOf(now))
+        val oftenLongAgo = usage("often, long ago", visits = List(30) { 0L })
 
         assertEquals(0.0, UsageRanking.score(unused, now), 0.0)
-        assertTrue(UsageRanking.score(recent, now) > UsageRanking.score(unused, now))
-        assertTrue(UsageRanking.score(frequent, now) > UsageRanking.score(unused, now))
+        assertTrue(UsageRanking.score(onceLongAgo, now) > UsageRanking.score(unused, now))
+        assertTrue(UsageRanking.score(onceNow, now) > UsageRanking.score(onceLongAgo, now))
+        assertTrue(UsageRanking.score(oftenLongAgo, now) > UsageRanking.score(onceLongAgo, now))
     }
 
     @Test
@@ -25,7 +27,7 @@ class UsageRankingTest {
             frequencyWeight = 0.0,
             recencyHalfLifeMillis = 1_000,
         )
-        val app = usage("app", lastUsedAtMillis = now - 1_000)
+        val app = usage("app", visits = listOf(now - 1_000))
 
         assertEquals(0.5, UsageRanking.score(app, now, config), 0.000001)
     }
@@ -43,7 +45,7 @@ class UsageRankingTest {
 
     @Test
     fun `disabled ranking falls back to alphabetical ordering`() {
-        val heavilyUsed = usage("Zulu", lastUsedAtMillis = now, launchCount = 100)
+        val heavilyUsed = usage("Zulu", visits = List(100) { now })
         val unused = usage("Alpha")
 
         val ranked = UsageRanking.rank(listOf(heavilyUsed, unused), now, enabled = false)
@@ -56,12 +58,6 @@ class UsageRankingTest {
         label: String,
         component: String = "com.example/.$label",
         userSerial: Long = 0,
-        lastUsedAtMillis: Long? = null,
-        launchCount: Int = 0,
-    ) = AppUsage(
-        appId = AppId(component, userSerial),
-        label = label,
-        lastUsedAtMillis = lastUsedAtMillis,
-        launchCount = launchCount,
-    )
+        visits: List<Long> = emptyList(),
+    ) = AppUsage(AppId(component, userSerial), label, visits)
 }

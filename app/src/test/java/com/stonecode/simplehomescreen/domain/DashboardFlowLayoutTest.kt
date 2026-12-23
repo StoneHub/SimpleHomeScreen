@@ -6,7 +6,6 @@ import com.stonecode.simplehomescreen.storage.WidgetSize
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DashboardFlowLayoutTest {
@@ -117,34 +116,6 @@ class DashboardFlowLayoutTest {
         items = assertNotNullReturn(DashboardFlowOperations.moveToPage(items, "app:0:com.example.b/.Main", targetPage = 1))
         val movedApp = items.first { it.id == "app:0:com.example.b/.Main" }
         assertEquals(1, movedApp.position.page)
-    }
-
-    @Test
-    fun rankFrequencyAppsOrdersByFrequencyAndExcludesPinnedAndDocked() {
-        val now = 1_000_000_000L
-        val a = AppUsage(AppId("com.a/.Main", 0), "Alpha", lastUsedAtMillis = now - 60_000, launchCount = 2)
-        val b = AppUsage(AppId("com.b/.Main", 0), "Beta", lastUsedAtMillis = now - 3_600_000, launchCount = 25)
-        val c = AppUsage(AppId("com.c/.Main", 0), "Gamma", lastUsedAtMillis = now - 10_000, launchCount = 15)
-        val pinned = AppUsage(AppId("com.pinned/.Main", 0), "Pinned", lastUsedAtMillis = now, launchCount = 100)
-
-        val ranked = rankFrequencyApps(
-            apps = listOf(a, b, c, pinned),
-            excluded = listOf(pinned.appId),
-            nowMillis = now,
-            usageEnabled = true,
-        )
-
-        assertEquals(listOf(b.appId, c.appId, a.appId), ranked.map { it.appId })
-
-        // Without usage access, falls back to alphabetical order.
-        val fallback = rankFrequencyApps(
-            apps = listOf(c, a, b),
-            excluded = emptyList(),
-            nowMillis = now,
-            usageEnabled = false,
-        )
-        assertEquals(listOf(a.appId, b.appId, c.appId), fallback.map { it.appId })
-        assertTrue(fallback.size == 3)
     }
 
     private fun <T> assertNotNullReturn(value: T?): T {

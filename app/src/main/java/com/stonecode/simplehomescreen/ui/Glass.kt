@@ -15,7 +15,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.dp
 
-/** Frosted-glass tokens shared by the category strip and long-press menus. */
+/** Frosted-glass tokens shared by the bottom bar, the app list and long-press menus. */
 internal object Glass {
     @Composable
     fun fill(): Brush = if (isSystemInDarkTheme()) {
@@ -24,13 +24,23 @@ internal object Glass {
         Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.52f), Color.White.copy(alpha = 0.30f)))
     }
 
-    /** Solid approximation of [fill] for components that only accept a color. */
+    /** What is behind the text on panels and menus, more solid than [fill]. */
     @Composable
-    fun menuColor(): Color = if (isSystemInDarkTheme()) {
-        Color(0xFF1E1F24).copy(alpha = 0.86f)
-    } else {
-        Color(0xFFF8F8FB).copy(alpha = 0.86f)
-    }
+    fun panelColor(): Color = (if (isSystemInDarkTheme()) Color(0xFF1E1F24) else Color(0xFFF8F8FB)).copy(alpha = 0.86f)
+
+    /** Menus open on top of other text, and that must not show through. */
+    @Composable
+    fun menuColor(): Color = panelColor().copy(alpha = 0.96f)
+
+    /** Light falling on solid glass from above. */
+    @Composable
+    fun sheen(): Brush = Brush.verticalGradient(
+        if (isSystemInDarkTheme()) {
+            listOf(Color.White.copy(alpha = 0.10f), Color.White.copy(alpha = 0.03f))
+        } else {
+            listOf(Color.White.copy(alpha = 0.60f), Color.White.copy(alpha = 0.10f))
+        },
+    )
 
     @Composable
     fun edge(): BorderStroke = BorderStroke(
@@ -59,6 +69,13 @@ internal object Glass {
 internal fun Modifier.glass(shape: Shape): Modifier {
     val edge = Glass.edge()
     return clip(shape).background(Glass.fill(), shape).border(edge, shape)
+}
+
+/** Glass for panels with small text on them: solid enough to read over any wallpaper. */
+@Composable
+internal fun Modifier.solidGlass(shape: Shape): Modifier {
+    val edge = Glass.edge()
+    return clip(shape).background(Glass.panelColor(), shape).background(Glass.sheen(), shape).border(edge, shape)
 }
 
 @Composable

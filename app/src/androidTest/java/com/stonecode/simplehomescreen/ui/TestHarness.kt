@@ -1,12 +1,15 @@
 package com.stonecode.simplehomescreen.ui
 
 import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -16,6 +19,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
+import com.stonecode.simplehomescreen.domain.AppId
 import com.stonecode.simplehomescreen.ui.theme.SimpleHomeTheme
 import org.junit.Rule
 
@@ -44,13 +48,16 @@ abstract class ComposeUiTest {
 
     /**
      * Lays the content out as if the screen were [widthDp] wide, whatever device the test runs
-     * on, by scaling the density. Lets one emulator cover a Fold's cover and inner screens.
+     * on, by scaling the density. Lets one emulator cover a Fold's cover and inner screens. With
+     * [heightDp] the content gets only that much of the height, like on a phone on its side.
      */
-    protected fun setContentAtWidth(widthDp: Int, content: @Composable () -> Unit) {
+    protected fun setContentAtWidth(widthDp: Int, heightDp: Int? = null, content: @Composable () -> Unit) {
         setContentThemed {
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val scaled = Density(density = constraints.maxWidth / widthDp.toFloat(), fontScale = 1f)
-                CompositionLocalProvider(LocalDensity provides scaled) { content() }
+                CompositionLocalProvider(LocalDensity provides scaled) {
+                    Box(if (heightDp == null) Modifier else Modifier.height(heightDp.dp)) { content() }
+                }
             }
         }
     }
@@ -59,7 +66,8 @@ abstract class ComposeUiTest {
 internal fun targetString(@StringRes id: Int): String =
     InstrumentationRegistry.getInstrumentation().targetContext.getString(id)
 
-internal fun testTile(label: String) = AppTile(key = label, label = label, icon = EmptyBitmap, launch = {})
+internal fun testTile(label: String, launch: () -> Unit = {}) =
+    AppTile(AppId("example.${label.filter(Char::isLetterOrDigit)}/.Main", 0), label, ImageBitmap(1, 1), launch)
 
 /** Left edge in root pixels, not clipped to what is on screen. */
 internal fun SemanticsNodeInteraction.leftPx(): Float = fetchSemanticsNode().positionInRoot.x

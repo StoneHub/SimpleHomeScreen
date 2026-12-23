@@ -6,8 +6,9 @@ import org.junit.Test
 class AppSortOrderTest {
     private val now = 10L * 24 * 60 * 60 * 1_000
 
-    private fun app(id: String, label: String, lastUsed: Long? = null, launches: Int = 0, color: IconColor? = null) =
-        SortableApp(id, label, AppUsage(AppId("example/.$id", 0), label, lastUsed, launches), color)
+    /** An app opened [launches] times, all at [lastUsed]. */
+    private fun app(id: String, label: String, lastUsed: Long = 0, launches: Int = 0, color: IconColor? = null) =
+        SortableApp(id, label, AppUsage(AppId("example/.$id", 0), label, List(launches) { lastUsed }), color)
 
     private val zoom = app("zoom", "Zoom", lastUsed = now - 1_000, launches = 2, color = IconColor(220f, 0.9f, 0.8f))
     private val maps = app("maps", "maps", lastUsed = now - 5 * 24 * 60 * 60 * 1_000L, launches = 40, color = IconColor(120f, 0.8f, 0.7f))

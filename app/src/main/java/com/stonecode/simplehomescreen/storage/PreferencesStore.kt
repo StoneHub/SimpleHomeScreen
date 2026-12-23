@@ -34,12 +34,13 @@ data class LauncherPreferences(
     val hiddenAppIds: Set<String> = emptySet(),
     val navigationLayout: NavigationLayout = NavigationLayout.CATEGORY_STRIP,
     val stripVisibleTabs: Int = PreferencesStore.DEFAULT_STRIP_VISIBLE_TABS,
-    val usagePromptDismissed: Boolean = false,
+    /** Icon sizes by page (see `dashboardPageKey` / `categoryPageKey`); pages that are not in it are medium. */
+    val pageIconSizes: Map<String, IconSize> = emptyMap(),
     val onboardingCompleted: Boolean = false,
 ) {
     fun isCategoryVisible(categoryId: CategoryId): Boolean = categoryId.value !in hiddenCategoryIds
 
-    /** True when the app is hidden from the dashboard. Keyed by package profile. */
+    /** True when the app is hidden from the home screen. */
     fun isAppHidden(appId: StoredAppId): Boolean = encodeHiddenAppKey(appId) in hiddenAppIds
 }
 
@@ -93,27 +94,6 @@ class PreferencesStore(context: Context) {
             _preferences.value = _preferences.value.copy(stripVisibleTabs = clamped)
         }
 
-    var usagePromptDismissed: Boolean
-        get() = _preferences.value.usagePromptDismissed
-        set(value) {
-            prefs.edit().putBoolean(KEY_USAGE_PROMPT_DISMISSED, value).apply()
-            _preferences.value = _preferences.value.copy(usagePromptDismissed = value)
-        }
-
-    /** Icon sizes keyed by page (see `dashboardPageKey` / `categoryPageKey`); unset pages are medium. */
-    fun pageIconSizes(): Map<String, IconSize> = prefs.all.mapNotNull { (key, value) ->
-        if (!key.startsWith(KEY_ICON_SIZE_PREFIX)) return@mapNotNull null
-        val size = IconSize.entries.firstOrNull { it.storageKey == value } ?: return@mapNotNull null
-        key.removePrefix(KEY_ICON_SIZE_PREFIX) to size
-    }.toMap()
-
-    /** Which app sits in each suggestion slot, in order; null is a gap. */
-    var suggestionSlots: List<StoredAppId?>
-        get() = decodeSuggestionSlots(prefs.getString(KEY_SUGGESTION_SLOTS, null))
-        set(value) {
-            prefs.edit().putString(KEY_SUGGESTION_SLOTS, encodeSuggestionSlots(value)).apply()
-        }
-
     fun setPageIconSize(pageKey: String, size: IconSize) {
         val key = KEY_ICON_SIZE_PREFIX + pageKey
         if (size == IconSize.MEDIUM) {
@@ -121,6 +101,7 @@ class PreferencesStore(context: Context) {
         } else {
             prefs.edit().putString(key, size.storageKey).apply()
         }
+        _preferences.value = _preferences.value.copy(pageIconSizes = readPageIconSizes())
     }
 
     var onboardingCompleted: Boolean
@@ -144,10 +125,9 @@ class PreferencesStore(context: Context) {
     }
 
     /**
-     * Hides an app from the dashboard suggestions and pins. The app stays in the All Apps drawer
-     * and its category page, so hiding never removes access to it. Keyed by package profile
-     * (package and user profile), so hiding one activity of a multi-component package hides the
-     * whole package, matching how suggestions and pins identify an app.
+     * Hides an app from the home screen: its self-organizing list and its pins. The app stays in
+     * the All Apps drawer and its category page, so hiding never removes access to it. See
+     * [encodeHiddenAppKey] for what counts as one app.
      */
     fun isAppHidden(appId: StoredAppId): Boolean = _preferences.value.isAppHidden(appId)
 
@@ -165,6 +145,12 @@ class PreferencesStore(context: Context) {
     private fun rawHiddenCategoryIds(): Set<String> =
         prefs.getStringSet(KEY_HIDDEN_CATEGORIES, emptySet())?.toSet().orEmpty()
 
+    private fun readPageIconSizes(): Map<String, IconSize> = prefs.all.mapNotNull { (key, value) ->
+        if (!key.startsWith(KEY_ICON_SIZE_PREFIX)) return@mapNotNull null
+        val size = IconSize.entries.firstOrNull { it.storageKey == value } ?: return@mapNotNull null
+        key.removePrefix(KEY_ICON_SIZE_PREFIX) to size
+    }.toMap()
+
     private fun readSnapshot(): LauncherPreferences = LauncherPreferences(
         gridColumns = prefs.getInt(KEY_GRID_COLUMNS, DEFAULT_GRID_COLUMNS)
             .coerceIn(MIN_GRID_COLUMNS, MAX_GRID_COLUMNS),
@@ -173,7 +159,7 @@ class PreferencesStore(context: Context) {
         navigationLayout = parseNavigationLayout(prefs.getString(KEY_NAVIGATION_LAYOUT, null)),
         stripVisibleTabs = prefs.getInt(KEY_STRIP_VISIBLE_TABS, DEFAULT_STRIP_VISIBLE_TABS)
             .coerceIn(MIN_STRIP_VISIBLE_TABS, MAX_STRIP_VISIBLE_TABS),
-        usagePromptDismissed = prefs.getBoolean(KEY_USAGE_PROMPT_DISMISSED, false),
+        pageIconSizes = readPageIconSizes(),
         onboardingCompleted = prefs.getBoolean(KEY_ONBOARDING_COMPLETED, false),
     )
 
@@ -186,10 +172,8 @@ class PreferencesStore(context: Context) {
         private const val KEY_HIDDEN_APPS = "hidden_apps"
         private const val KEY_NAVIGATION_LAYOUT = "navigation_layout"
         private const val KEY_STRIP_VISIBLE_TABS = "strip_visible_tabs"
-        private const val KEY_USAGE_PROMPT_DISMISSED = "usage_prompt_dismissed"
         private const val KEY_ONBOARDING_COMPLETED = "onboarding_completed"
         private const val KEY_ICON_SIZE_PREFIX = "icon_size:"
-        private const val KEY_SUGGESTION_SLOTS = "suggestion_slots"
 
         const val MIN_GRID_COLUMNS = 3
         const val MAX_GRID_COLUMNS = 8
@@ -216,30 +200,13 @@ internal fun migrateHiddenCategoryIds(saved: Set<String>): Set<String> =
 internal fun migrateHiddenAppIds(saved: Set<String>): Set<String> =
     saved.mapTo(mutableSetOf()) { it.substringBefore('/') }
 
-/** One slot per line as `userSerial:componentName`; an empty line is a gap. */
-internal fun encodeSuggestionSlots(slots: List<StoredAppId?>): String =
-    slots.joinToString("\n") { slot -> slot?.let { "${it.userSerial}:${it.componentName}" }.orEmpty() }
-
-/** Stable key for a hidden app, matching the suggestion-slot identity format. */
-internal fun encodeAppId(appId: StoredAppId): String = "${appId.userSerial}:${appId.componentName}"
-
 /**
- * Key for hiding an app, matching the package-profile identity the suggestions engine and the
- * dashboard use (package plus user profile, ignoring the component). Hiding one activity of a
- * multi-component package therefore hides the whole package, and the choice survives an app whose
+ * Key for hiding an app: package plus user profile, ignoring the component. Hiding one activity of
+ * a multi-component package therefore hides the whole package, and the choice survives an app whose
  * launcher activity changes between releases.
  */
 internal fun encodeHiddenAppKey(appId: StoredAppId): String =
     "${appId.userSerial}:${appId.componentName.substringBefore('/')}"
-
-internal fun decodeSuggestionSlots(raw: String?): List<StoredAppId?> {
-    if (raw.isNullOrEmpty()) return emptyList()
-    return raw.split('\n').map { line ->
-        val serial = line.substringBefore(':', "").toLongOrNull()
-        val component = line.substringAfter(':', "")
-        if (serial != null && '/' in component) StoredAppId(component, serial) else null
-    }
-}
 
 internal fun parseNavigationLayout(raw: String?): NavigationLayout =
     NavigationLayout.entries.firstOrNull { it.storageKey == raw } ?: NavigationLayout.CATEGORY_STRIP
