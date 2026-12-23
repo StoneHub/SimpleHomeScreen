@@ -15,6 +15,7 @@ import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.viewinterop.AndroidView
 
@@ -40,8 +41,8 @@ internal fun WidgetTile(
         if (controller.getAppWidgetInfo(appWidgetId) == null) {
             Text(controller.nameOf(appWidgetId, provider), style = MaterialTheme.typography.labelMedium)
         } else {
-            // A view belongs to one widget for good.
-            key(appWidgetId) { WidgetView(controller, appWidgetId, size, interactive) }
+            // A view belongs to one widget for good, and keeps the pixel sizes it was made with.
+            key(appWidgetId, LocalDensity.current.density) { WidgetView(controller, appWidgetId, size, interactive) }
         }
     }
 }

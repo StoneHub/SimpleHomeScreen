@@ -85,8 +85,8 @@ internal fun SlideUpSheet(
     BackHandler(enabled = open) { close() }
     val activity = LocalContext.current as? Activity
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
-        // Something else covers the screen now, so the sheet can go without anyone seeing it. When
-        // the phone is turned or unfolded the activity stops as well, but then the sheet stays.
+        // Something else covers the screen now, so the sheet can go without anyone seeing it. The
+        // activity also stops to start over, for example in dark mode, but then the sheet stays.
         if (activity?.isChangingConfigurations != true) {
             sheet.position = 0f
             close()

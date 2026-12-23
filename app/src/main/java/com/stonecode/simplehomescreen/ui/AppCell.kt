@@ -121,7 +121,7 @@ private fun FittedLabel(text: String, style: TextStyle) {
 
 private const val MIN_LABEL_SCALE = 0.70f
 
-private val AppCellPadding = 4.dp
+internal val AppCellPadding = 4.dp
 
 /** Space an app cell adds above, between and below its icon and label. */
 internal val AppCellVerticalChrome = AppCellPadding * 3
