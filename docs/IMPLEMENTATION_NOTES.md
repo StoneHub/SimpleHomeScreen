@@ -1,8 +1,8 @@
 # Simple Home implementation status
 
-Last reviewed: 2026-12-04
+Last reviewed: 2026-12-23
 
-Simple Home is an Android 13+ launcher actively executing its gate-verified restart plan. The core domain and persistence foundations are implemented and unit-tested; the UI shell, widget lifecycle hardening, category override controls, and full device acceptance are in progress.
+Simple Home is an Android 13+ launcher actively executing its gate-verified restart plan. The home screen, the search, the categories and their persistence are implemented and tested; widget lifecycle hardening, the guided first run, recovery UI and full device acceptance remain.
 
 The decision-complete restart plan and checkpoint ledger live in [`restart-plan.html`](restart-plan.html). [`SIMPLE_HOME_LAUNCHER.md`](SIMPLE_HOME_LAUNCHER.md) is the compact product and engineering brief.
 
@@ -19,26 +19,37 @@ The decision-complete restart plan and checkpoint ledger live in [`restart-plan.
 
 ## Locked visual & surface decisions
 
-- **Live wallpaper + polarized dual-alpha acrylic:** `HomeActivity` displays the user's Android wallpaper behind two opposing polarized alpha masks (light specular frost + opposing contrast veil, with optional API 33+ blur-behind) and Material 3 Dynamic Color.
+- **Live wallpaper + polarized dual-alpha acrylic:** `HomeActivity` displays the user's Android wallpaper behind two opposing polarized alpha masks (light specular frost + opposing contrast veil) and Material 3 Dynamic Color. The wallpaper itself is not blurred.
 - **Navigation layout setting:** Users can switch live between **Minimal** (clean page header + bottom dots) and **Category Strip** (scrollable bottom shortcuts to Dashboard and categories).
+- **Two things on the home screen:** what the user pinned, and a list that organizes itself. The list never moves a pin, and it always has the same size, so nothing around it moves either. Which apps fill its rows changes only while nobody is looking or on the return to the home screen.
+- **The search belongs to the thumb:** its field is at the bottom, on top of the keyboard, and the best match is right above it. The sheet is part of the home screen's own window, so it knows where the keyboard is on every frame. Material's bottom sheet opens a window of its own.
 - **Ship-ready bar:** Treated as release-quality public software even when used primarily as a personal daily driver.
 
 ## What is implemented vs. remaining
 
-Implemented and unit-tested:
-- Pure domain engines (`AppId`, `CategoryRuleEngine`, `LauncherCategoryRules`, `UsageRanking`, `DashboardPlacementEngine`).
-- Versioned, fsynced atomic `workspace.json` persistence with v0 migration backup and `RecoveryRequired` reporting.
-- Saved Dashboard pages with pin/remove and cross-page app moves, unplaced overflow preservation, and transactional `DashboardEditSession` move/resize editing with RTL & accessibility actions.
-- Flow-backed `PreferencesStore` (columns, category visibility, navigation layout, dismissible usage prompt, onboarding flag).
-- Adaptive + Android 13 monochrome launcher icon, `SimpleHomeTheme`, polarized acrylic backdrop, and retired prototype FAB/tab chrome.
+Implemented, and covered by unit tests or by UI tests on an emulator:
+- Pure domain engines: `CategoryRuleEngine` with `LauncherCategoryRules`, `UsageRanking` for category pages, `AppLikelihood` and `buildHomeList` for the app list, `AppSearch`, and `buildDashboardFlowBands` for the layout of a dashboard page.
+- Versioned, fsynced atomic `workspace.json` persistence with v0 migration backup and `RecoveryRequired` reporting. Items arranged on the grid of 0.2.0 load in reading order.
+- Dashboard pages with small, medium and large widgets and apps flowing around them, each page with its own name, icon size and place for the pins (top or bottom). Edit mode collects changes in a draft, which is saved or dropped as a whole.
+- The app list, below the pins on a narrow screen and beside them on a wide one. `HomeListReplayTest` replays simulated phone use against simpler rules, to show that a change to `AppLikelihood` helps.
+- The sheet with every app and the search, a dock of up to six apps, hidden apps, manual category overrides, the user's own categories, and widgets on category pages.
+- Flow-backed `PreferencesStore` (columns, icon size per page, bottom bar tabs, category visibility, hidden apps, navigation layout, onboarding flag).
+- R8 release builds through `.github/workflows/release.yml`. Run it by hand on a branch for a signed APK without a release.
 
 Still remaining for V1:
 - Move workspace file I/O off the main thread into a repository.
-- Device-verify dashboard move/resize gestures and widget redraw (Gate 5).
-- Harden complete widget lifecycle (guarded `updateAppWidgetSize`, `targetCellWidth`/`targetCellHeight`, orphan ID reconciliation, stale-provider repair, ≥3 providers verified — Gate 6).
-- Add category override UI, domain-level `SearchEngine` across label/package/category, Back priority order, work-profile `startAppDetailsActivity`, and density-aware `IconCache`.
-- Implement guided first-run flow, actionable failure/recovery UI, column-reflow confirmation, and safe cloud-backup exclusion for device-local widget/profile IDs (Gate 7).
-- Compose UI tests, AGP 9 flag cleanup, R8 release build, and physical-device smoke test (Gate 8).
+- Harden the widget lifecycle: widget ids that nothing uses, widgets whose app is gone, and a check with at least three providers (Gate 6).
+- The app menu: Uninstall does nothing (the app lacks `REQUEST_DELETE_PACKAGES`), and App info of a work app opens the personal one.
+- `IconCache` renders every icon at 160 px and keeps the old icon of an updated app until the launcher restarts.
+- Guided first-run flow, actionable failure and recovery UI, and safe cloud-backup exclusion for device-local widget and profile ids (Gate 7).
+- AGP 9 flag cleanup, and UI tests in CI, which only runs unit tests and lint (Gate 8).
+- A check on a physical Fold: folding and unfolding with the search, a menu or a dialog open.
+
+## Store text and pictures
+
+The F-Droid hub (`StoneHub/fdroid`) reads `fastlane/metadata` from `master` each time it builds, not from the release tag. So the description and the pictures there have to match the released version: change them together with a release, not before. `changelogs/<versionCode>.txt` only shows once that version is out, so it can be written ahead.
+
+For 0.3.0 that means: rewrite `full_description.txt`, which still tells of the grid and of suggested apps on the dashboard, and copy the new pictures from `docs/screenshots`.
 
 ## Development gates
 

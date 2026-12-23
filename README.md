@@ -5,31 +5,33 @@
 <h1 align="center">Simple Home</h1>
 
 <p align="center">
-  A calm, dashboard-first Android 13+ launcher with a user-owned home grid and deterministic category pages.
+  A calm Android 13+ launcher: a dashboard you arrange yourself, an app list that organizes itself, and a search that stays above the keyboard.
 </p>
 
 ---
 
 ## Product Philosophy
 
-- **Stable Dashboard:** Pin apps and widgets to an editable grid. Drag app shortcuts to the edge in edit mode to move between Dashboard pages. Placements survive a restart. Hold empty space to edit, add a widget or rename the page; in edit mode, **Auto sort** reorders a page by smart ranking, most used, last used, name or icon color. Category pages can hold their own widgets too.
+- **Stable Dashboard:** Pin apps and widgets to one or more pages. Widgets come in three sizes and the apps flow around them. Nothing moves unless you move it, and everything survives a restart. Hold empty space to add a widget, rename the page, change its icon size (pinching does that too) or edit it: reorder items, move them to another page, or let **Auto sort** order the apps by smart ranking, most used, last used, name or icon color.
+- **Self-Organizing App List:** Below the dashboard, or beside it on an unfolded phone: the five apps you most likely want now, and the five you used last. The guesses come from when you usually open each app and are worked out on the phone. Apps you pinned or docked are left out, so nothing shows up twice. It needs usage access, which is optional.
+- **Search Above the Keyboard:** Swipe up and type. The search field rides on the keyboard with the best match right above it, and Enter opens that match. It finds names, initials ("gm" for Google Maps) and names with a typo. The All Apps button opens the same sheet without the keyboard, to look through every app.
 - **Deterministic Category Pages:** Installed apps are organized locally from Android metadata, maintained package rules and name keywords—no cloud sync, no opaque ML—into Games, Work, Finance, Communication, Media, Shopping & Food, Smart Home & Devices, AI, Health & Fitness, Tools, Personal Apps and Other. Hold any app and choose **Move to category** to put it somewhere else or in a new category of your own; hold empty space on your own category's page to rename or delete it. Optional usage access ranks apps *within* each category.
 - **Polarized Acrylic Surface:** Shows your live Android system wallpaper through a two-layer polarized acrylic backdrop (opposing light-catching frost and contrast absorption layers) with separate light and dark treatments.
 - **Configurable Navigation:** Switch live in Settings between a **Minimal** header + indicator dots or a horizontal **Category Strip** at the bottom.
-- **Searchable All-Apps Drawer & Work-Profile Identity:** Profile-safe `AppId` (`componentName` + `userSerial`) keeps personal and work-profile apps distinct across grids, ranking, and persistence.
+- **Work-Profile Identity:** Profile-safe `AppId` (`componentName` + `userSerial`) keeps personal and work-profile apps distinct across pages, ranking, and persistence.
 
 ## Screenshots
 
-Captured on an Android 17 emulator from the current build.
+Captured on an Android 16 emulator from the current build. The apps with letters for icons are made up.
 
-| Dashboard | Long-press menu | Edit mode |
+| Home screen | Search | All Apps |
 | :---: | :---: | :---: |
-| <img src="docs/screenshots/dashboard.png" alt="Dashboard page named Daily with apps, a clock widget and the glass category strip" width="240" /> | <img src="docs/screenshots/long-press-menu.png" alt="Glass menu from holding empty space: Edit dashboard, Add widget, Rename page" width="240" /> | <img src="docs/screenshots/edit-mode.png" alt="Dashboard edit mode with move and resize handles" width="240" /> |
-| **Auto sort** | **Category page** | **All Apps drawer** |
-| <img src="docs/screenshots/auto-sort.png" alt="Auto sort menu: Smart, Most used, Last used, Alphabetical, Icon color" width="240" /> | <img src="docs/screenshots/category-page.png" alt="Communication category page with its title" width="240" /> | <img src="docs/screenshots/app-drawer.png" alt="Searchable All Apps drawer" width="240" /> |
+| <img src="docs/screenshots/dashboard.png" alt="Home screen: a clock widget and five pinned apps, and below them a panel with the rows Likely now and Recent" width="240" /> | <img src="docs/screenshots/search.png" alt="Search for ca: the results are between the top of the screen and the search field, which sits on the keyboard" width="240" /> | <img src="docs/screenshots/app-drawer.png" alt="All Apps: suggestions, then every app from A to Z, with the search field at the bottom" width="240" /> |
+| **Edit mode** | **Long-press menu** | **Category page** |
+| <img src="docs/screenshots/edit-mode.png" alt="Edit mode: every item has a frame, and a widget has buttons for its size" width="240" /> | <img src="docs/screenshots/long-press-menu.png" alt="Menu from holding empty space: Add widget, Edit dashboard, Move pins to bottom, Rename page and icon sizes" width="240" /> | <img src="docs/screenshots/category-page.png" alt="Category page with its title" width="240" /> |
 
 <p align="center">
-  <img src="docs/screenshots/settings.png" alt="Settings: layout, grid columns and category toggles" width="240" />
+  <img src="docs/screenshots/settings.png" alt="Settings: layout, grid columns, bottom bar tabs and category toggles" width="240" />
 </p>
 
 ## Status
@@ -54,15 +56,18 @@ Simple Home is in active pre-V1 development following an honest, gate-verified r
 
 # Build debug APK
 ./gradlew assembleDebug
+
+# Run the UI tests. Name the emulator, or a connected phone gets the test build too.
+ANDROID_SERIAL=emulator-5554 ./gradlew connectedDebugAndroidTest
 ```
 
 ## Architecture
 
-- `domain/` — Pure Kotlin models and engines (`AppId`, `CategoryRuleEngine`, `DashboardPlacementEngine`, `UsageRanking`) with zero Android dependencies.
-- `storage/` — Versioned, fsynced atomic `workspace.json` persistence, v0 migration with backup, transactional `DashboardEditSession`, and Flow-backed `PreferencesStore`.
-- `core/` — Platform adapters (`LauncherAppSource`, `AndroidUsageStats`, `IconCache`, `SearchEngine`).
+- `domain/` — Pure Kotlin models and engines (`AppId`, `CategoryRuleEngine`, `AppLikelihood` and `buildHomeList`, `AppSearch`, `UsageRanking`) with zero Android dependencies.
+- `storage/` — Versioned, fsynced atomic `workspace.json` persistence, v0 migration with backup, the edits of the dashboard (`DashboardFlowOperations`), and Flow-backed `PreferencesStore`.
+- `core/` — Platform adapters (`LauncherAppSource`, `AndroidUsageStats`, `IconCache`).
 - `widgets/` — `AppWidgetHost` / `WidgetController` lifecycle and Compose hosting.
-- `ui/` — Jetpack Compose home screen, polarized acrylic backdrop, editable dashboard grid, drawer, and settings.
+- `ui/` — Jetpack Compose home screen: dashboard with its edit mode, app list, category pages, the sheet with every app and the search, acrylic backdrop, and settings.
 
 ## License
 
