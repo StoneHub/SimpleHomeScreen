@@ -13,6 +13,7 @@ import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
@@ -42,7 +43,7 @@ class AppDrawerTest : ComposeUiTest() {
         suggestions: List<AppTile> = emptyList(),
         timesOpened: (AppTile) -> Int = { 0 },
         widthDp: Int = 360,
-        heightDp: Int? = null,
+        heightDp: Int = 780,
     ) {
         drawer.open(openAs)
         setContentAtWidth(widthDp, heightDp) {
@@ -69,10 +70,10 @@ class AppDrawerTest : ComposeUiTest() {
     }
 
     /** Tells the drawer that a keyboard covers this much of the bottom, whatever the device shows. */
-    private fun coverBottom(heightPx: Int) {
+    private fun coverBottom(height: Dp) {
         composeRule.runOnUiThread {
             val keyboard = WindowInsetsCompat.Builder()
-                .setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, heightPx))
+                .setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, height.toPx().toInt()))
                 .build()
             ViewCompat.dispatchApplyWindowInsets(view, keyboard)
         }
@@ -192,11 +193,9 @@ class AppDrawerTest : ComposeUiTest() {
     fun theFieldAndTheAppsStayAboveTheKeyboard() {
         setDrawer(widthDp = 360, heightDp = 780)
         val before = field.bounds()
-        val keyboard = (view.width * 300 / 360f).toInt()
-        coverBottom(keyboard)
+        coverBottom(300.dp)
 
-        val screenBottom = view.width * 780 / 360f
-        assertTrue("The field moved up from $before", field.bounds().bottom <= screenBottom - keyboard)
+        assertTrue("The field moved up from $before", field.bounds().bottom <= (780 - 300).dp.toPx())
         assertTrue(composeRule.onNodeWithText("Alpha").bounds().bottom <= field.bounds().top)
         composeRule.onNodeWithText(string(R.string.drawer_all_apps)).assertIsDisplayed()
     }
@@ -205,10 +204,9 @@ class AppDrawerTest : ComposeUiTest() {
     @Test
     fun onAPhoneOnItsSideTheAppsAreBesideTheField() {
         setDrawer(widthDp = 840, heightDp = 360)
-        val keyboard = (view.width * 200 / 840f).toInt()
-        coverBottom(keyboard)
+        coverBottom(200.dp)
 
-        val keyboardTop = view.width * 360 / 840f - keyboard
+        val keyboardTop = (360 - 200).dp.toPx()
         val app = composeRule.onNodeWithText("Alpha").assertIsDisplayed().bounds()
         assertTrue("The app is above the keyboard", app.bottom <= keyboardTop)
         assertTrue("The field is above the keyboard", field.bounds().bottom <= keyboardTop)

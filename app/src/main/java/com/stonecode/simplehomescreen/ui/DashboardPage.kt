@@ -22,13 +22,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.drawable.toBitmap
 import com.stonecode.simplehomescreen.R
 import com.stonecode.simplehomescreen.storage.DashboardItem
 import com.stonecode.simplehomescreen.storage.IconSize
@@ -43,7 +45,6 @@ private const val PINS_SHARE = 0.62f
 private val EdgePadding = 12.dp
 private val VerticalPadding = 8.dp
 private val WidgetShape = RoundedCornerShape(20.dp)
-private val NoIcon = ImageBitmap(1, 1)
 
 /**
  * A page of the dashboard: what the user pinned to it, and the self-organizing app list.
@@ -177,10 +178,14 @@ private fun Pins(
     )
 }
 
-/** Stands in for a pinned app that is no longer installed, so that the user can remove the pin. */
+/** Stands in for a pinned app that is not installed any more, so that the user can remove the pin. */
+@Composable
 private fun missingApp(item: DashboardItem.AppShortcut): AppTile {
-    val appId = item.appId.toAppId()
-    return AppTile(appId, label = appId.packageName, icon = NoIcon, launch = {})
+    val packages = LocalContext.current.packageManager
+    return remember(item.appId) {
+        val appId = item.appId.toAppId()
+        AppTile(appId, appId.packageName, packages.defaultActivityIcon.toBitmap().asImageBitmap(), launch = null)
+    }
 }
 
 @Composable

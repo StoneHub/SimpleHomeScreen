@@ -181,6 +181,33 @@ class WorkspaceFileStoreTest {
     }
 
     @Test
+    fun itemsArrangedOnTheOldGridComeBackInReadingOrder() {
+        // Version 0.2.0 kept items in the order they were pinned. Where they were on the screen
+        // was only in their positions.
+        fun app(name: String, page: Int, column: Int, row: Int) =
+            """{"type":"app","id":"$name","componentName":"$name/.Main","userSerial":0,
+               "position":{"page":$page,"column":$column,"row":$row},"span":{"columns":1,"rows":1},"unplaced":false}"""
+        val clock =
+            """{"type":"widget","id":"clock","appWidgetId":3,"provider":"clock/.Widget",
+               "position":{"page":0,"column":0,"row":1},"span":{"columns":4,"rows":2},"unplaced":false}"""
+        val items = listOf(
+            app("pinned-first", page = 0, column = 1, row = 3),
+            app("next-page", page = 1, column = 0, row = 0),
+            app("top-right", page = 0, column = 3, row = 0),
+            clock,
+            app("top-left", page = 0, column = 0, row = 0),
+        )
+        file.writeText("""{"schemaVersion":2,"dashboardItems":$items,"categoryOverrides":[],"dockApps":[]}""")
+
+        val workspace = (store.load() as WorkspaceLoadResult.Loaded).workspace
+
+        assertEquals(
+            listOf("top-left", "top-right", "clock", "pinned-first", "next-page"),
+            workspace.dashboardItems.map { it.id },
+        )
+    }
+
+    @Test
     fun corruptFileReturnsRecoverySignalAndDoesNotModifySource() {
         val corrupt = "{ definitely-not-json"
         file.writeText(corrupt)

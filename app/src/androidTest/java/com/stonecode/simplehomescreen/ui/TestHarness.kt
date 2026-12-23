@@ -4,7 +4,7 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
@@ -46,17 +46,23 @@ abstract class ComposeUiTest {
         }
     }
 
+    /** Pixels per dp in the last [setContentAtWidth]. */
+    private var density = 1f
+
+    protected fun Dp.toPx(): Float = value * density
+
     /**
-     * Lays the content out as if the screen were [widthDp] wide, whatever device the test runs
-     * on, by scaling the density. Lets one emulator cover a Fold's cover and inner screens. With
-     * [heightDp] the content gets only that much of the height, like on a phone on its side.
+     * Lays the content out as if the screen were [widthDp] wide, and [heightDp] high if that
+     * matters, whatever device the test runs on, by scaling the density. Lets one emulator cover
+     * a Fold's cover and inner screens, and a phone on its side.
      */
     protected fun setContentAtWidth(widthDp: Int, heightDp: Int? = null, content: @Composable () -> Unit) {
         setContentThemed {
             BoxWithConstraints(Modifier.fillMaxSize()) {
-                val scaled = Density(density = constraints.maxWidth / widthDp.toFloat(), fontScale = 1f)
-                CompositionLocalProvider(LocalDensity provides scaled) {
-                    Box(if (heightDp == null) Modifier else Modifier.height(heightDp.dp)) { content() }
+                val byWidth = constraints.maxWidth / widthDp.toFloat()
+                density = if (heightDp == null) byWidth else minOf(byWidth, constraints.maxHeight / heightDp.toFloat())
+                CompositionLocalProvider(LocalDensity provides Density(density, fontScale = 1f)) {
+                    Box(if (heightDp == null) Modifier else Modifier.size(widthDp.dp, heightDp.dp)) { content() }
                 }
             }
         }

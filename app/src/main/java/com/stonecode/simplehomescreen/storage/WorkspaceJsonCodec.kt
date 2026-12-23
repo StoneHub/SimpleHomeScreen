@@ -100,7 +100,10 @@ internal class WorkspaceJsonCodec {
         }
 
         return try {
+            // The dashboard shows items in the order of this list. Version 0.2.0 listed them in the
+            // order they were pinned, and only their positions said how the user arranged them.
             val items = root.array("dashboardItems")?.values.orEmpty().map { decodeItem(it) }
+                .sortedWith(compareBy({ it.position.page }, { it.position.row }, { it.position.column }))
             val overrides = root.array("categoryOverrides")?.values.orEmpty().associate { value ->
                 val entry = value.requireObject("category override")
                 StoredAppId(

@@ -2,6 +2,7 @@ package com.stonecode.simplehomescreen.ui
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.LocalContentColor
@@ -23,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -62,13 +65,19 @@ internal fun HomeListPanel(
         LocalWallpaperShadow provides null,
     ) {
         Column(modifier.solidGlass(RoundedCornerShape(28.dp)).padding(8.dp)) {
-            Apps(R.string.home_list_likely, list.likely, named, appMenu) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Title(R.string.home_list_likely, Modifier.weight(1f))
+                // Launches from the home screen are known without access, so there can be guesses.
+                if (needsUsageAccess && list.likely.isNotEmpty()) UsageAccessLink(onAllowUsageAccess)
+            }
+            Apps(list.likely, named, appMenu) {
                 when {
                     needsUsageAccess -> UsageAccessPrompt(onAllowUsageAccess)
                     !loading -> EmptyNote()
                 }
             }
-            Apps(R.string.home_list_recent, list.recent, named, appMenu) {
+            Title(R.string.home_list_recent)
+            Apps(list.recent, named, appMenu) {
                 if (!loading) EmptyNote()
             }
         }
@@ -76,20 +85,23 @@ internal fun HomeListPanel(
 }
 
 @Composable
+private fun Title(@StringRes title: Int, modifier: Modifier = Modifier) {
+    Text(
+        text = stringResource(title),
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = modifier.padding(horizontal = 12.dp, vertical = 8.dp).semantics { heading() },
+    )
+}
+
+@Composable
 private fun ColumnScope.Apps(
-    @StringRes title: Int,
     apps: List<AppTile>,
     named: Boolean,
     appMenu: (AppTile) -> List<MenuAction>,
     /** Fills the places of the apps while there are none. */
     note: @Composable () -> Unit,
 ) {
-    Text(
-        text = stringResource(title),
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp).semantics { heading() },
-    )
     Box(
         modifier = if (named) Modifier.weight(1f) else Modifier,
         contentAlignment = Alignment.Center,
@@ -154,6 +166,20 @@ private fun UsageAccessPrompt(onAllow: () -> Unit) {
         )
         FilledTonalButton(onClick = onAllow) { Text(stringResource(R.string.usage_access_allow)) }
     }
+}
+
+/** The same question for when apps have taken its place. As high as the title it stands next to. */
+@Composable
+private fun UsageAccessLink(onAllow: () -> Unit) {
+    Text(
+        text = stringResource(R.string.usage_access_link),
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier
+            .clip(CircleShape)
+            .clickable(role = Role.Button, onClick = onAllow)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+    )
 }
 
 @Composable

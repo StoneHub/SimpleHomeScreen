@@ -2,7 +2,9 @@ package com.stonecode.simplehomescreen.ui
 
 import android.app.Application
 import android.content.pm.LauncherApps
+import android.os.LocaleList
 import android.os.Process
+import android.os.UserHandle
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.stonecode.simplehomescreen.core.AndroidUsageStats
@@ -62,8 +64,8 @@ private const val MAX_DOCK_APPS = 6
 /**
  * Loads what the home screen shows and saves what the user changes.
  *
- * Installed apps are loaded again when Android reports a change to them. How apps are used is read
- * again on every return to the home screen.
+ * Installed apps are loaded again when they, the language or the profiles change. How apps are used
+ * is read again on every return to the home screen.
  */
 internal class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -96,6 +98,7 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
     private var refreshJob: Job? = null
     private var refreshAgain = false
     private var appsStale = true
+    private var appsLoadedFor: Pair<LocaleList, List<UserHandle>>? = null
     private var categoriesRankedAt = 0L
 
     init {
@@ -113,7 +116,10 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
 
     /** The home screen is about to be seen: guess again for this time of day, then catch up. */
     fun onShown() {
-        _state.update { it.copy(needsUsageAccess = !usageStats.hasAccess()) }
+        val needsUsageAccess = !usageStats.hasAccess()
+        if (needsUsageAccess != _state.value.needsUsageAccess) categoriesRankedAt = 0
+        _state.update { it.copy(needsUsageAccess = needsUsageAccess) }
+        if (languageAndProfiles() != appsLoadedFor) appsStale = true
         updateHomeList()
         refresh()
     }
@@ -140,8 +146,13 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
         if (appsChanged || System.currentTimeMillis() - categoriesRankedAt >= CATEGORY_RANKING_MS) rankCategories()
     }
 
+    /** The names and the list of apps depend on these, and no callback tells when they change. */
+    private fun languageAndProfiles(): Pair<LocaleList, List<UserHandle>> =
+        getApplication<Application>().resources.configuration.locales to launcherApps.profiles
+
     private suspend fun loadApps(): Boolean {
         appsStale = false
+        appsLoadedFor = languageAndProfiles()
         val launchables = try {
             appSource.loadLaunchables()
         } catch (cancelled: CancellationException) {
@@ -250,7 +261,8 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
         val dock = workspace.dockApps
         val updated = when {
             dock.any { it.appId == storedId } -> dock.filterNot { it.appId == storedId }
-            dock.size >= MAX_DOCK_APPS -> return EditResult.DOCK_FULL
+            // An app that was uninstalled stays in the list in case it comes back, but takes no room.
+            dock.count { it.appId.toAppId() in installed } >= MAX_DOCK_APPS -> return EditResult.DOCK_FULL
             else -> dock + DockShortcut(storedId.toDockId(), storedId, order = (dock.maxOfOrNull { it.order } ?: -1) + 1)
         }
         val result = save(workspace.copy(dockApps = updated))

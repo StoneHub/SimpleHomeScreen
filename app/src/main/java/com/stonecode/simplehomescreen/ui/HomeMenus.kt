@@ -33,6 +33,7 @@ internal class HomeMenus(
         val hidden = viewModel.preferencesStore.isAppHidden(storedId)
         val pin = workspace.dashboardItems.firstOrNull { it is DashboardItem.AppShortcut && it.appId == storedId }
         val docked = workspace.dockApps.any { it.appId == storedId }
+        val installed = appId in viewModel.state.value.apps
 
         // A hidden app stays off the home screen until the user shows it again.
         if (pin != null) {
@@ -42,12 +43,12 @@ internal class HomeMenus(
         }
         if (docked) {
             add(MenuAction(R.string.dock_remove) { context.report(viewModel.toggleDockApp(appId)) })
-        } else if (!hidden) {
+        } else if (!hidden && installed) {
             add(MenuAction(R.string.dock_add) { context.report(viewModel.toggleDockApp(appId)) })
         }
+        // The pin of an app that was uninstalled can only be removed.
+        if (!installed) return@buildList
 
-        // The rest makes no sense for a pin whose app was uninstalled.
-        if (appId !in viewModel.state.value.apps) return@buildList
         val hideOrShow = if (hidden) R.string.unhide_app else R.string.hide_app
         add(MenuAction(hideOrShow) { context.report(viewModel.toggleAppHidden(appId)) })
         add(MenuAction(R.string.move_to_category) { showDialog(HomeDialog.MoveApp(app)) })
@@ -98,6 +99,8 @@ internal class HomeMenus(
         )
     }
 
-    private fun openFor(packageName: String, action: String) =
-        context.startActivity(Intent(action, Uri.fromParts("package", packageName, null)))
+    private fun openFor(packageName: String, action: String) {
+        val intent = Intent(action, Uri.fromParts("package", packageName, null))
+        context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
 }

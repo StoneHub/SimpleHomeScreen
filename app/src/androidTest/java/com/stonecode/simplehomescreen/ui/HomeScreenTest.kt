@@ -1,5 +1,6 @@
 package com.stonecode.simplehomescreen.ui
 
+import android.app.Dialog
 import android.content.Intent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -62,23 +63,27 @@ class HomeScreenTest {
         }
     }
 
-    private fun swipeUpFromTheMiddle() {
-        composeRule.onRoot().performTouchInput {
-            swipe(start = center, end = center - Offset(0f, 250.dp.toPx()), durationMillis = 200)
-        }
+    private fun swipeUpFromTheBottomBar() {
+        composeRule.onNode(isSelectable() and hasText(string(R.string.dashboard))).swipeUpFromCenter()
         composeRule.waitForIdle()
     }
 
     @Test
-    fun swipeUpFromTheCategoryStripOpensTheSearch() {
-        composeRule.onNode(isSelectable() and hasText(string(R.string.dashboard))).swipeUpFromCenter()
-        composeRule.waitForIdle()
+    fun swipeUpFromTheBottomBarOpensTheSearch() {
+        swipeUpFromTheBottomBar()
         searchField.assertIsDisplayed().assertIsFocused()
     }
 
+    /** Pins that don't fit the screen scroll first. At their end the next swipe opens the search. */
     @Test
-    fun swipeUpFromTheMiddleOfTheDashboardOpensTheSearch() {
-        swipeUpFromTheMiddle()
+    fun swipingUpTheMiddleOfTheDashboardOpensTheSearch() {
+        composeRule.waitUntil("the search is open", timeoutMillis = 30_000) {
+            composeRule.onRoot().performTouchInput {
+                swipe(start = center, end = center - Offset(0f, 250.dp.toPx()), durationMillis = 200)
+            }
+            composeRule.waitForIdle()
+            composeRule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty()
+        }
         searchField.assertIsDisplayed().assertIsFocused()
     }
 
@@ -89,24 +94,53 @@ class HomeScreenTest {
         searchField.assertIsDisplayed().assertIsNotFocused()
     }
 
-    @Test
-    fun homeClosesTheDrawer() {
-        swipeUpFromTheMiddle()
-        searchField.assertIsDisplayed()
-
+    private fun pressHome() {
         composeRule.runOnUiThread {
             val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
             InstrumentationRegistry.getInstrumentation().callActivityOnNewIntent(composeRule.activity, home)
         }
         composeRule.waitForIdle()
+    }
+
+    @Test
+    fun homeClosesTheDrawer() {
+        swipeUpFromTheBottomBar()
+        searchField.assertIsDisplayed()
+
+        pressHome()
         searchField.assertDoesNotExist()
         composeRule.onNodeWithText(string(R.string.dashboard)).assertIsDisplayed()
+    }
+
+    /** Some apps leave the home screen in view: a small window, or a button that only does something. */
+    @Test
+    fun theDrawerIsGoneAfterAnAppThatDidNotCoverIt() {
+        swipeUpFromTheBottomBar()
+        with(composeRule.activityRule.scenario) {
+            moveToState(Lifecycle.State.STARTED)
+            moveToState(Lifecycle.State.RESUMED)
+        }
+        composeRule.waitForIdle()
+        searchField.assertDoesNotExist()
+    }
+
+    /** The assistant, for one, is a window in front of the home screen rather than another app. */
+    @Test
+    fun homeClosesTheDrawerAlsoBehindAnotherWindow() {
+        swipeUpFromTheBottomBar()
+        val window = composeRule.runOnUiThread { Dialog(composeRule.activity).apply { show() } }
+        composeRule.waitUntil(5_000) { !composeRule.activity.hasWindowFocus() }
+
+        pressHome()
+        composeRule.runOnUiThread { window.dismiss() }
+        composeRule.waitForIdle()
+        searchField.assertDoesNotExist()
     }
 
     /** Android starts the activity again when the phone is folded or unfolded. */
     @Test
     fun unfoldingThePhoneKeepsTheSearch() {
-        swipeUpFromTheMiddle()
+        swipeUpFromTheBottomBar()
         searchField.performTextInput("s")
 
         composeRule.activityRule.scenario.recreate()
@@ -117,7 +151,7 @@ class HomeScreenTest {
 
     @Test
     fun theNextSearchStartsEmptyAlsoWhenThePhoneWasUnfoldedInAnotherApp() {
-        swipeUpFromTheMiddle()
+        swipeUpFromTheBottomBar()
         searchField.performTextInput("s")
 
         with(composeRule.activityRule.scenario) {
@@ -127,7 +161,7 @@ class HomeScreenTest {
         }
         composeRule.waitForIdle()
         searchField.assertDoesNotExist()
-        swipeUpFromTheMiddle()
+        swipeUpFromTheBottomBar()
         assertEquals("", searchText())
     }
 
@@ -137,7 +171,7 @@ class HomeScreenTest {
     /** With the keyboard of the device, so that it covers how the window and the layout work together. */
     @Test
     fun theKeyboardCoversNeitherTheSearchFieldNorTheBestMatch() {
-        swipeUpFromTheMiddle()
+        swipeUpFromTheBottomBar()
         assumeTrue("The device shows no keyboard on its screen", keyboardComesUp())
         // Every Android device has an app called Settings.
         searchField.performTextInput("s")

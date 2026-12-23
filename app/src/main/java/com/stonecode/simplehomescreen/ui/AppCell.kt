@@ -33,13 +33,14 @@ import androidx.compose.ui.unit.sp
 import com.stonecode.simplehomescreen.R
 import com.stonecode.simplehomescreen.domain.AppId
 
-/** An installed app as the home screen draws it. */
+/** An app as the home screen draws it. */
 @Immutable
 internal data class AppTile(
     val appId: AppId,
     val label: String,
     val icon: ImageBitmap,
-    val launch: () -> Unit,
+    /** Null for a pinned app that is not installed any more. */
+    val launch: (() -> Unit)?,
 ) {
     /** [appId] as text, because lazy layouts can only save simple keys. */
     val key: String get() = "${appId.componentName}@${appId.userSerial}"
@@ -47,7 +48,7 @@ internal data class AppTile(
 
 internal val AppCellShape = RoundedCornerShape(18.dp)
 
-/** Opens [app] on a tap, and its [menu] on a long-press. */
+/** Opens [app] on a tap, and its [menu] on a long-press or when there is nothing to open. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun AppButton(
@@ -61,7 +62,7 @@ internal fun AppButton(
         modifier = modifier.combinedClickable(
             onLongClickLabel = stringResource(R.string.app_options),
             onLongClick = { menuOpen = true },
-            onClick = app.launch,
+            onClick = app.launch ?: { menuOpen = true },
         ),
         contentAlignment = Alignment.Center,
     ) {

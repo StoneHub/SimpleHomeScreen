@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LifecycleResumeEffect
 
 /**
  * A sheet that slides up over the whole home screen, up to the status bar. Back, a tap beside it
@@ -90,6 +91,14 @@ internal fun SlideUpSheet(
             sheet.position = 0f
             close()
         }
+    }
+
+    // An app that was opened from the sheet may not cover it, like a small window or a button that
+    // only does something. Then the sheet closes when the user is back.
+    var left by remember { mutableStateOf(false) }
+    LifecycleResumeEffect(Unit) {
+        if (left) close()
+        onPauseOrDispose { left = true }
     }
 
     Box(Modifier.fillMaxSize()) {

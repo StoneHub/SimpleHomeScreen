@@ -27,6 +27,7 @@
     <string name="home_list_empty">Apps you use will show up here</string>
     <string name="usage_access_prompt">Allow usage access to see the apps you usually open at this time.</string>
     <string name="usage_access_allow">Allow</string>
+    <string name="usage_access_link">Allow usage access</string>
     <string name="onboarding_title">Try Simple Home first</string>
     <string name="onboarding_message">Pin the apps and widgets you want to keep in one place. Next to them, Simple Home lists the apps you used last and, with usage access, the ones you usually open at this time of day. Swipe up to search every app. Have a look around before you make it your home app.</string>
     <string name="onboarding_use_launcher">Use as home</string>

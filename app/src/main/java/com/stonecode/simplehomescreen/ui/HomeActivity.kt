@@ -17,7 +17,7 @@ class HomeActivity : ComponentActivity() {
     private val defaultLauncher = DefaultLauncherRequest(this)
     private val viewModel: HomeViewModel by viewModels()
     private lateinit var widgetHost: WidgetHost
-    private val homePresses = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    private val homePresses = MutableSharedFlow<HomePress>(extraBufferCapacity = 1)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -56,6 +56,6 @@ class HomeActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         val cameToFront = intent.flags and Intent.FLAG_ACTIVITY_BROUGHT_TO_FRONT != 0
-        if (hasWindowFocus() && !cameToFront) homePresses.tryEmit(Unit)
+        homePresses.tryEmit(HomePress(alreadyThere = hasWindowFocus() && !cameToFront))
     }
 }

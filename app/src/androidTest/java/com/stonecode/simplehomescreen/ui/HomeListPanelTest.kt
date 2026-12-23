@@ -100,8 +100,9 @@ class HomeListPanelTest : ComposeUiTest() {
         assertEquals(empty, panelHeight())
         list = full
         assertEquals(empty, panelHeight())
-        list = HomeList(recent = tiles(recent))
         needsUsageAccess = true
+        assertEquals(empty, panelHeight())
+        list = HomeList(recent = tiles(recent))
         assertEquals(empty, panelHeight())
     }
 
@@ -118,7 +119,7 @@ class HomeListPanelTest : ComposeUiTest() {
     }
 
     @Test
-    fun theQuestionForUsageAccessNeverCoversApps() {
+    fun withoutUsageAccessGuessesTakeThePlaceOfTheQuestionButItCanStillBeAllowed() {
         // Launches from the home screen are known without access, so there can be guesses too.
         list = full
         needsUsageAccess = true
@@ -126,6 +127,11 @@ class HomeListPanelTest : ComposeUiTest() {
 
         composeRule.onNodeWithText("Maps").assertIsDisplayed()
         composeRule.onNodeWithText(string(R.string.usage_access_prompt)).assertDoesNotExist()
+        composeRule.onNodeWithText(string(R.string.usage_access_link)).performClick()
+        assertEquals(1, accessRequests)
+
+        needsUsageAccess = false
+        composeRule.onNodeWithText(string(R.string.usage_access_link)).assertDoesNotExist()
     }
 
     @Test

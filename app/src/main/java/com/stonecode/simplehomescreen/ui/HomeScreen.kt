@@ -36,6 +36,9 @@ import com.stonecode.simplehomescreen.widgets.WidgetController
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 
+/** The user pressed Home, either to come back to the home screen or when [alreadyThere]. */
+internal class HomePress(val alreadyThere: Boolean)
+
 /**
  * The whole launcher: pages side by side, first the dashboard and then one per category, the bar
  * at the bottom that stays put, and the app drawer that slides up over all of it.
@@ -44,8 +47,7 @@ import kotlinx.coroutines.launch
 internal fun HomeScreen(
     viewModel: HomeViewModel,
     widgets: WidgetController,
-    /** The user pressed Home with the home screen already in front. */
-    homePresses: Flow<Unit>,
+    homePresses: Flow<HomePress>,
     onRequestHomeRole: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -96,10 +98,10 @@ internal fun HomeScreen(
     BackHandler(enabled = state.editing) { stopEditing(lastPage = savedPages - 1) }
 
     LaunchedEffect(homePresses) {
-        homePresses.collect {
+        homePresses.collect { press ->
             if (drawer.isOpen) {
                 drawer.close()
-            } else if (!viewModel.state.value.editing) {
+            } else if (press.alreadyThere && !viewModel.state.value.editing) {
                 launch { pager.animateScrollToPage(0) }
             }
         }
