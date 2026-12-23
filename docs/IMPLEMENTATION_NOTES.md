@@ -39,7 +39,6 @@ Implemented, and covered by unit tests or by UI tests on an emulator:
 Still remaining for V1:
 - Move workspace file I/O off the main thread into a repository.
 - Harden the widget lifecycle: widget ids that nothing uses, widgets whose app is gone, and a check with at least three providers (Gate 6).
-- The app menu: Uninstall does nothing (the app lacks `REQUEST_DELETE_PACKAGES`), and App info of a work app opens the personal one.
 - `IconCache` renders every icon at 160 px and keeps the old icon of an updated app until the launcher restarts.
 - Guided first-run flow, actionable failure and recovery UI, and safe cloud-backup exclusion for device-local widget and profile ids (Gate 7).
 - AGP 9 flag cleanup, and UI tests in CI, which only runs unit tests and lint (Gate 8).
