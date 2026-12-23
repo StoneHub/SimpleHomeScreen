@@ -50,8 +50,11 @@ private const val INNER_TRAVEL_DEGREES = 90f
 /** Less than this is too short a way for the home screen to follow the hinge. */
 private const val MIN_TRAVEL_DEGREES = 40f
 
-/** A screen lights up only after the first picture for it is ready, so that picture stays for a moment. */
-private const val LIGHT_UP_MILLIS = 150L
+/**
+ * A screen stays dark for a moment after the first picture for it is ready, so that picture waits.
+ * No app is told when the screen lights up, so this is a guess.
+ */
+private const val LIGHT_UP_MILLIS = 250L
 
 /** Null on a phone without a hinge. */
 internal val LocalFoldMotion = staticCompositionLocalOf<FoldMotion?> { null }

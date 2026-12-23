@@ -52,7 +52,8 @@ On a phone that opens like a book, the home screen follows the hinge from the fr
 - `FoldMotion` turns the angle of the hinge into `swap`: 0 where the home screen is at rest, 1 where one screen takes over from the other. A phone left half open counts as at rest too, so nothing stays blurred.
 - `foldGlass` shows the moving half of the phone as a pane of frosted glass in front of a picture that stays where it is. The right half of the inner screen lies where the front screen was.
 - `gliding` moves a thing from its place on the front screen to its place on the inner one, under the same key on both. What the front screen does not have fades in.
-- `HomeActivity` takes a new screen size without restarting, because a restart would lose all this halfway.
+- `HomeActivity` takes a new screen without restarting, because a restart would lose all this halfway. The two screens can differ in more than their size, so the manifest lists everything that belongs to a screen.
+- The first picture on the other screen stays for `LIGHT_UP_MILLIS`, since that screen is still dark at first and no app is told when it lights up. If the start of the movement is missing on a real phone, make it longer.
 
 What it cannot do: an app cannot blur the wallpaper, so a haze in the wallpaper's own color covers it. The phone decides when a screen goes on or off, and if closing it locks it, only the inner screen's part is seen. Nothing moves while the phone is on its side, with animations turned off in Android, or on a phone that folds the other way.
 

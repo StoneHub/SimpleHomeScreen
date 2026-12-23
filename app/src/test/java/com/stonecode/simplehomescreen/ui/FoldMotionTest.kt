@@ -64,8 +64,8 @@ class FoldMotionTest {
         show(inner = true)
         val clearing = wait(1_000)
         assertFalling(clearing)
-        assertEquals("the screen is still dark", 1f, clearing[10])
-        assertTrue("$clearing", clearing[25] > 0.3f)
+        assertEquals("the screen is still dark", 1f, clearing[20])
+        assertTrue("$clearing", clearing[35] > 0.3f)
         assertEquals(0f, clearing.last())
     }
 
