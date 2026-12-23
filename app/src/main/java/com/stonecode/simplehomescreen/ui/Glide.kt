@@ -49,7 +49,7 @@ internal fun Modifier.glidingByIcon(key: Any, iconSize: Dp, padding: Dp, alignme
 /** [gliding] for something that is wider or higher on one of the screens. It is laid out again on the way. */
 internal fun Modifier.glidingBounds(key: Any): Modifier = this then GlideElement(key, resized = true)
 
-/** Fades in on the inner screen, for something that the front screen never has. */
+/** Fades in on the inner screen, for text and for what the front screen never has. Text can wrap differently there. */
 internal fun Modifier.emerging(): Modifier = this then GlideElement(key = null)
 
 /** Where things are on the front screen, so that the inner screen can take over from there. */

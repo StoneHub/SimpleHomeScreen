@@ -169,7 +169,7 @@ private fun Pins(
             text = stringResource(R.string.dashboard_empty),
             style = MaterialTheme.typography.bodyMedium.copy(shadow = LocalWallpaperShadow.current),
             textAlign = TextAlign.Center,
-            modifier = Modifier.padding(horizontal = 32.dp, vertical = 48.dp),
+            modifier = Modifier.emerging().padding(horizontal = 32.dp, vertical = 48.dp),
         )
         return
     }

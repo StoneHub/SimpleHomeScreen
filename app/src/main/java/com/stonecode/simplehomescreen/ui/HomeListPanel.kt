@@ -171,7 +171,7 @@ private val AppTile.inList: String get() = "list:$key"
 @Composable
 private fun UsageAccessPrompt(onAllow: () -> Unit) {
     Row(
-        modifier = Modifier.padding(horizontal = 12.dp),
+        modifier = Modifier.emerging().padding(horizontal = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -192,6 +192,7 @@ private fun UsageAccessLink(onAllow: () -> Unit) {
         style = MaterialTheme.typography.labelMedium,
         color = MaterialTheme.colorScheme.primary,
         modifier = Modifier
+            .emerging()
             .clip(CircleShape)
             .clickable(role = Role.Button, onClick = onAllow)
             .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -205,6 +206,6 @@ private fun EmptyNote() {
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         textAlign = TextAlign.Center,
-        modifier = Modifier.padding(horizontal = 12.dp),
+        modifier = Modifier.emerging().padding(horizontal = 12.dp),
     )
 }
