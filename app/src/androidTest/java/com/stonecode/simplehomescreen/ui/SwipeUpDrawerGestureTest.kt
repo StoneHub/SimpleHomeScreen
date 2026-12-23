@@ -15,7 +15,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -35,6 +34,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.stonecode.simplehomescreen.R
 import com.stonecode.simplehomescreen.domain.CategoryId
+import com.stonecode.simplehomescreen.domain.HomeList
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -44,20 +44,21 @@ import org.junit.Test
  * Swiping up opens the app drawer from anywhere on the home screen.
  *
  * [HomeSurface] lays out the pieces the way HomeScreen does, from the same production parts: a
- * column carrying [drawerSwipe], a title, a pager of vertically scrolling pages, the real
- * [BottomDock], the real [CategoryStrip], and the real [AppDrawer] opened by the swipe. Only the
- * view model is missing. [HomeScreenSwipeTest] checks the wiring in the real activity.
+ * column carrying [drawerSwipe], a title, a pager of vertically scrolling pages with the real
+ * [HomeListPanel] below them, the real [BottomDock], the real [CategoryStrip], and the real
+ * [AppDrawer] opened by the swipe. Only the view model is missing. [HomeScreenTest] checks the
+ * wiring in the real activity.
  */
 class SwipeUpDrawerGestureTest : ComposeUiTest() {
 
-    private val dockApps = listOf("Camera", "Chrome", "Clock", "Contacts", "Messages", "Phone").map(::testTile)
+    private val dockApps = listOf("Camera", "Chrome", "Clock", "Contacts", "Messages", "Phone").map { testTile(it) }
     private val strip = listOf(
         StripEntry("Dashboard", DashboardStripIcon),
         StripEntry("Games", categoryIcon(CategoryId("games"))),
         StripEntry("Media", categoryIcon(CategoryId("media"))),
     )
 
-    private var drawerOpen by mutableStateOf(false)
+    private val drawer = DrawerState()
     private var selectedTab by mutableIntStateOf(0)
     private val pageScroll = ScrollState(0)
 
@@ -67,24 +68,36 @@ class SwipeUpDrawerGestureTest : ComposeUiTest() {
      */
     @Composable
     private fun HomeSurface(pageContentHeight: Dp?, editing: Boolean = false) {
-        val swipe = rememberDrawerSwipe(onOpen = { drawerOpen = true })
+        val swipe = rememberDrawerSwipe(
+            // Without a keyboard, which would only slow these tests down.
+            onOpen = { drawer.open(DrawerMode.BROWSE) },
+        )
         Column(Modifier.fillMaxSize().drawerSwipe(swipe, enabled = !editing)) {
             Text("Page title", Modifier.fillMaxWidth().padding(20.dp).testTag(TITLE))
             HorizontalPager(
                 state = rememberPagerState { 2 },
-                modifier = Modifier.fillMaxWidth().weight(1f).testTag(PAGER),
+                modifier = Modifier.fillMaxWidth().weight(1f),
             ) {
-                // DashboardPage and CategoryPage both scroll vertically inside the pager.
-                BoxWithConstraints(Modifier.fillMaxSize()) {
-                    val contentHeight = pageContentHeight
-                        ?: with(LocalDensity.current) { (constraints.maxHeight + 1).toDp() }
-                    Column(Modifier.fillMaxSize().verticalScroll(pageScroll)) {
-                        Spacer(Modifier.fillMaxWidth().height(contentHeight - 1.dp))
-                        Spacer(Modifier.fillMaxWidth().height(1.dp).testTag(PAGE_END))
+                Column {
+                    // DashboardPage and CategoryPage both scroll vertically inside the pager.
+                    BoxWithConstraints(Modifier.weight(1f).testTag(PAGE)) {
+                        val contentHeight = pageContentHeight
+                            ?: with(LocalDensity.current) { (constraints.maxHeight + 1).toDp() }
+                        Column(Modifier.fillMaxSize().verticalScroll(pageScroll)) {
+                            Spacer(Modifier.fillMaxWidth().height(contentHeight - 1.dp))
+                            Spacer(Modifier.fillMaxWidth().height(1.dp).testTag(PAGE_END))
+                        }
                     }
+                    HomeListPanel(
+                        list = HomeList(likely = listOf(testTile("Maps"))),
+                        loading = false,
+                        needsUsageAccess = false,
+                        appMenu = { emptyList() },
+                        onAllowUsageAccess = {},
+                    )
                 }
             }
-            BottomDock(apps = dockApps, onRemove = {})
+            BottomDock(apps = dockApps, appMenu = { emptyList() })
             CategoryStrip(
                 entries = strip,
                 selected = selectedTab,
@@ -93,30 +106,30 @@ class SwipeUpDrawerGestureTest : ComposeUiTest() {
             )
         }
         AppDrawer(
-            visible = drawerOpen,
+            state = drawer,
             apps = dockApps,
-            searchQuery = "",
-            searchResults = emptyList(),
-            onDismiss = { drawerOpen = false },
-            onSearchQueryChange = {},
+            suggestions = emptyList(),
+            timesOpened = { 0 },
+            appMenu = { emptyList() },
+            moreMenu = { emptyList() },
+            onOpenSettings = {},
         )
     }
 
     private fun setHome(pageContentHeight: Dp? = 100.dp, editing: Boolean = false) {
-        drawerOpen = false
         selectedTab = 0
         setContentThemed { HomeSurface(pageContentHeight, editing) }
     }
 
     private fun assertDrawerOpen() {
         composeRule.waitForIdle()
-        assertTrue("The swipe should have opened the drawer", drawerOpen)
+        assertTrue("The swipe should have opened the drawer", drawer.isOpen)
         composeRule.onNodeWithText(string(R.string.search_hint)).assertIsDisplayed()
     }
 
     private fun assertDrawerClosed() {
         composeRule.waitForIdle()
-        assertFalse("The drawer should have stayed closed", drawerOpen)
+        assertFalse("The drawer should have stayed closed", drawer.isOpen)
         composeRule.onNodeWithText(string(R.string.search_hint)).assertDoesNotExist()
     }
 
@@ -145,7 +158,14 @@ class SwipeUpDrawerGestureTest : ComposeUiTest() {
     @Test
     fun swipeUpFromAPageThatFitsOpensTheDrawer() {
         setHome(pageContentHeight = 100.dp)
-        composeRule.onNodeWithTag(PAGER).swipeUpFromCenter()
+        composeRule.onNodeWithTag(PAGE).swipeUpFromCenter()
+        assertDrawerOpen()
+    }
+
+    @Test
+    fun swipeUpFromTheAppListOpensTheDrawer() {
+        setHome()
+        composeRule.onNodeWithText("Maps").swipeUpFromCenter()
         assertDrawerOpen()
     }
 
@@ -159,7 +179,7 @@ class SwipeUpDrawerGestureTest : ComposeUiTest() {
     @Test
     fun swipeUpOnAPageThatScrollsScrollsItAndLeavesTheDrawerClosed() {
         setHome(pageContentHeight = 4000.dp)
-        composeRule.onNodeWithTag(PAGER).swipeUpFromCenter()
+        composeRule.onNodeWithTag(PAGE).swipeUpFromCenter()
         assertDrawerClosed()
         assertTrue("The page should have scrolled instead", pageScroll.value > 0)
     }
@@ -171,7 +191,7 @@ class SwipeUpDrawerGestureTest : ComposeUiTest() {
         composeRule.waitForIdle()
         assertEquals("Precondition: the page is at its end", pageScroll.maxValue, pageScroll.value)
 
-        composeRule.onNodeWithTag(PAGER).swipeUpFromCenter()
+        composeRule.onNodeWithTag(PAGE).swipeUpFromCenter()
         assertDrawerOpen()
     }
 
@@ -185,14 +205,14 @@ class SwipeUpDrawerGestureTest : ComposeUiTest() {
             pageScroll.maxValue in 1..2,
         )
 
-        composeRule.onNodeWithTag(PAGER).swipeUpFromCenter()
+        composeRule.onNodeWithTag(PAGE).swipeUpFromCenter()
         assertDrawerOpen()
     }
 
     @Test
     fun shortDragOnAPageBelowTheThresholdDoesNotOpenTheDrawer() {
         setHome()
-        composeRule.onNodeWithTag(PAGER).swipeUpFromCenter(distance = 20.dp)
+        composeRule.onNodeWithTag(PAGE).swipeUpFromCenter(distance = 20.dp)
         assertDrawerClosed()
     }
 
@@ -209,7 +229,7 @@ class SwipeUpDrawerGestureTest : ComposeUiTest() {
         setHome()
         composeRule.onNodeWithContentDescription("Chrome").swipeDownFromCenter()
         assertDrawerClosed()
-        composeRule.onNodeWithTag(PAGER).swipeDownFromCenter()
+        composeRule.onNodeWithTag(PAGE).swipeDownFromCenter()
         assertDrawerClosed()
     }
 
@@ -233,7 +253,7 @@ class SwipeUpDrawerGestureTest : ComposeUiTest() {
         val towardsTheStart = SidewaysWithDrift
         val towardsTheEnd = Offset(-SidewaysWithDrift.x, SidewaysWithDrift.y)
 
-        composeRule.onNodeWithTag(PAGER).swipeFromCenterBy(towardsTheStart)
+        composeRule.onNodeWithTag(PAGE).swipeFromCenterBy(towardsTheStart)
         assertDrawerClosed()
         composeRule.onNodeWithContentDescription("Media").swipeFromCenterBy(towardsTheEnd)
         assertDrawerClosed()
@@ -248,7 +268,7 @@ class SwipeUpDrawerGestureTest : ComposeUiTest() {
     @Test
     fun swipeUpThatDriftsALittleSidewaysStillOpensTheDrawerFromAPage() {
         setHome()
-        composeRule.onNodeWithTag(PAGER).swipeFromCenterBy(UpWithDrift)
+        composeRule.onNodeWithTag(PAGE).swipeFromCenterBy(UpWithDrift)
         assertDrawerOpen()
     }
 
@@ -288,13 +308,13 @@ class SwipeUpDrawerGestureTest : ComposeUiTest() {
         setHome(editing = true)
         composeRule.onNodeWithContentDescription("Chrome").swipeUpFromCenter()
         assertDrawerClosed()
-        composeRule.onNodeWithTag(PAGER).swipeUpFromCenter()
+        composeRule.onNodeWithTag(PAGE).swipeUpFromCenter()
         assertDrawerClosed()
     }
 
     private companion object {
         const val TITLE = "home_title"
-        const val PAGER = "home_pager"
+        const val PAGE = "home_page"
         const val PAGE_END = "home_page_end"
 
         /** A page swipe with a thumb's arc in it: 60dp of upward drift, enough to pass the threshold. */

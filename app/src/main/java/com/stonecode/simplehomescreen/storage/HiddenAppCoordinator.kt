@@ -3,9 +3,9 @@ package com.stonecode.simplehomescreen.storage
 import com.stonecode.simplehomescreen.domain.AppId
 
 /**
- * Whether the user hid an app from the dashboard. Hiding drops any dashboard pin for that app so
- * it leaves the dashboard immediately, while the app stays in the All Apps drawer and its category
- * page either way.
+ * Hides an app from the home screen, or shows it again. Hiding drops any dashboard pin for that app,
+ * so it leaves the home screen immediately, while the app stays in the All Apps drawer and its
+ * category page either way.
  *
  * The hide flag and the dashboard pin live in two different stores (preferences and the workspace
  * file), so there is no single transaction. The pin is removed first and the hide is only committed

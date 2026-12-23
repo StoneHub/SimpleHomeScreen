@@ -9,7 +9,10 @@ data class AppId(
         require(componentName.isNotBlank()) { "componentName must not be blank" }
         require(userSerial >= 0) { "userSerial must not be negative" }
     }
+
+    val packageName: String get() = componentName.substringBefore('/')
 }
+
 @JvmInline
 value class CategoryId(val value: String) {
     init {

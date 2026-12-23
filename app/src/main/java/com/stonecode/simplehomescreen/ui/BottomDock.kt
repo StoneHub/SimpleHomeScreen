@@ -16,18 +16,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
-import com.stonecode.simplehomescreen.R
+
+private val DockIconSize = 46.dp
+private val DockMaxWidth = 488.dp
 
 /**
- * The persistent bottom dock: a fixed row of the user's must-have apps (Messages, Camera, Phone,
- * …) that stays on every home page. It is distinct from the editable dashboard grid and from the
- * page navigation ([CategoryStrip] / [PageIndicator]). Rendered only when at least one app is
- * pinned, so an untouched launcher shows nothing here.
+ * The user's must-have apps (Messages, Camera, Phone, …) in one row that stays on every page of
+ * the home screen. Shows nothing until the user puts an app in it.
  */
 @Composable
 internal fun BottomDock(
     apps: List<AppTile>,
-    onRemove: (AppTile) -> Unit,
+    appMenu: (AppTile) -> List<MenuAction>,
     modifier: Modifier = Modifier,
 ) {
     if (apps.isEmpty()) return
@@ -50,45 +50,21 @@ internal fun BottomDock(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             apps.forEach { app ->
-                DockItem(
-                    app = app,
-                    onRemove = { onRemove(app) },
-                    // An equal share of the row at most, so a full dock shrinks its icons to fit
-                    // a narrow screen instead of pushing the last one out of the row. With
-                    // fill = false a short dock still hugs its icons.
-                    modifier = Modifier.weight(1f, fill = false),
-                )
+                // An equal share of the row at most, so a full dock shrinks its icons to fit a
+                // narrow screen instead of pushing the last one out of the row. With fill = false
+                // a short dock still hugs its icons.
+                AppButton(app, appMenu, Modifier.weight(1f, fill = false).clip(AppCellShape)) {
+                    Image(
+                        bitmap = app.icon,
+                        contentDescription = app.label,
+                        // Square, and no larger than DockIconSize; smaller when the dock is squeezed.
+                        modifier = Modifier
+                            .padding(vertical = 6.dp, horizontal = 4.dp)
+                            .sizeIn(maxWidth = DockIconSize, maxHeight = DockIconSize)
+                            .aspectRatio(1f),
+                    )
+                }
             }
         }
     }
 }
-
-@Composable
-private fun DockItem(
-    app: AppTile,
-    onRemove: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    AppMenuAnchor(
-        packageName = app.packageName,
-        dashboardAction = DashboardMenuAction(R.string.dock_remove) { onRemove() },
-        appId = app.appId,
-        onClick = app.launch,
-        modifier = modifier.clip(RoundedCornerShape(18.dp)),
-    ) {
-        Box(
-            modifier = Modifier.padding(vertical = 6.dp, horizontal = 4.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Image(
-                bitmap = app.icon,
-                contentDescription = app.label,
-                // Square, and no larger than DockIconSize; smaller when the dock is squeezed.
-                modifier = Modifier.sizeIn(maxWidth = DockIconSize, maxHeight = DockIconSize).aspectRatio(1f),
-            )
-        }
-    }
-}
-
-private val DockIconSize = 46.dp
-private val DockMaxWidth = 488.dp

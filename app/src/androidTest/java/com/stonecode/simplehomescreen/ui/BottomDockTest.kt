@@ -23,7 +23,7 @@ class BottomDockTest : ComposeUiTest() {
         setContentAtWidth(widthDp) {
             // Placed the way HomeScreen places it: a child of a plain full-size column.
             Column(Modifier.fillMaxSize()) {
-                BottomDock(apps = labels.map(::testTile), onRemove = {})
+                BottomDock(apps = labels.map { testTile(it) }, appMenu = { emptyList() })
             }
         }
     }

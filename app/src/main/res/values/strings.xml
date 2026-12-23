@@ -17,27 +17,19 @@
     <string name="dashboard">Dashboard</string>
     <string name="dashboard_edit">Edit dashboard</string>
     <string name="dashboard_done">Done</string>
-    <string name="dashboard_invalid_drop">Item doesn’t fit there</string>
-    <string name="dashboard_move_left">Move left</string>
-    <string name="dashboard_move_right">Move right</string>
-    <string name="dashboard_move_up">Move up</string>
-    <string name="dashboard_move_down">Move down</string>
-    <string name="dashboard_grow_width">Increase width</string>
-    <string name="dashboard_shrink_width">Decrease width</string>
-    <string name="dashboard_grow_height">Increase height</string>
-    <string name="dashboard_shrink_height">Decrease height</string>
     <string name="dashboard_add_app">Add to dashboard</string>
-    <string name="dashboard_suggested_apps">Suggested apps</string>
     <string name="dashboard_remove_app">Remove from dashboard</string>
-    <string name="dashboard_full">No room on dashboard</string>
-    <string name="dashboard_unplaced">Unplaced items</string>
     <string name="dashboard_widget">Widget</string>
     <string name="widget_add_failed">Could not add widget</string>
-    <string name="usage_access_prompt_title">Grant usage access</string>
-    <string name="usage_access_prompt_message">Allow Simple Home to learn which apps you open most often.</string>
-    <string name="usage_access_open_settings">Open settings</string>
+    <string name="dashboard_empty">Long-press an app to pin it here, or long-press empty space to add a widget.</string>
+    <string name="home_list_likely">Likely now</string>
+    <string name="home_list_recent">Recent</string>
+    <string name="home_list_empty">Apps you use will show up here</string>
+    <string name="usage_access_prompt">Allow usage access to see the apps you usually open at this time.</string>
+    <string name="usage_access_allow">Allow</string>
+    <string name="usage_access_link">Allow usage access</string>
     <string name="onboarding_title">Try Simple Home first</string>
-    <string name="onboarding_message">Your dashboard stays yours: pinned apps stay where you put them. Category pages sort installed apps automatically. With usage access, Simple Home also ranks them and suggests apps you use often. Preview the launcher before making it your default home.</string>
+    <string name="onboarding_message">Pin the apps and widgets you want to keep in one place. Next to them, Simple Home lists the apps you used last and, with usage access, the ones you usually open at this time of day. Swipe up to search every app. Have a look around before you make it your home app.</string>
     <string name="onboarding_use_launcher">Use as home</string>
     <string name="onboarding_preview">Keep previewing</string>
     <string name="apps_load_failed">Installed apps unavailable</string>
@@ -55,40 +47,37 @@
     <string name="settings_version">Version</string>
 
     <!-- App Drawer & Search -->
-    <string name="search_apps">Search apps</string>
     <string name="search_hint">Search for an app…</string>
+    <string name="search_clear">Clear search</string>
     <string name="search_no_results">No apps found</string>
-    <string name="search_results_count">%d apps</string>
+    <plurals name="search_results">
+        <item quantity="one">%d app</item>
+        <item quantity="other">%d apps</item>
+    </plurals>
     <string name="drawer_all_apps">All Apps</string>
     <string name="drawer_suggestions">Suggestions</string>
-    <string name="drawer_swipe_up_hint">Swipe up to open app drawer</string>
 
     <!-- Widget -->
     <string name="remove_widget">Remove widget</string>
 
     <!-- Categories -->
-    <string name="category_games">Games</string>
-    <string name="category_professional">Professional &amp; Banking</string>
-    <string name="category_my_apps">My Apps</string>
-    <string name="category_utilities">Utilities &amp; Tools</string>
-    <string name="category_other">Other</string>
 
     <!-- Settings -->
     <string name="settings_appearance_section">Appearance</string>
     <string name="settings_grid_columns">Grid columns</string>
-    <string name="settings_grid_columns_desc">Number of columns in the app grid</string>
     <string name="settings_categories_section">Categories</string>
-    <string name="settings_category_visibility">Show/hide category pages</string>
 
     <!-- Context menu -->
+    <!-- Screen readers say "double-tap and hold to" before this. -->
+    <string name="app_options">show options</string>
     <string name="app_info">App info</string>
     <string name="uninstall">Uninstall</string>
     <string name="move_to_category">Move to category</string>
     <string name="dock_add">Add to dock</string>
     <string name="dock_remove">Remove from dock</string>
     <string name="dock_full">Dock is full</string>
-    <string name="hide_app">Hide from dashboard</string>
-    <string name="unhide_app">Show on dashboard</string>
+    <string name="hide_app">Hide from home screen</string>
+    <string name="unhide_app">Show on home screen</string>
     <string name="category_automatic">Automatic (%1$s)</string>
     <string name="category_new">New category…</string>
     <string name="category_new_title">New category</string>
@@ -113,11 +102,9 @@
     <string name="icon_size_medium">Medium icons</string>
     <string name="icon_size_large">Large icons</string>
     <string name="icon_size_extra_large">Extra large icons</string>
-    <string name="dashboard_pinned">Pinned</string>
-    <string name="dashboard_frequent_apps">Frequent apps</string>
-    <string name="dashboard_pinned_at_bottom">Pinned at bottom</string>
-    <string name="dashboard_pinned_at_top">Pinned at top</string>
-    <string name="dashboard_add_page">Add dashboard page</string>
+    <string name="dashboard_pins_to_bottom">Move pins to bottom</string>
+    <string name="dashboard_pins_to_top">Move pins to top</string>
+    <string name="dashboard_swap_pins">Swap pins and app list</string>
     <string name="widget_size_small">S</string>
     <string name="widget_size_medium">M</string>
     <string name="widget_size_large">L</string>

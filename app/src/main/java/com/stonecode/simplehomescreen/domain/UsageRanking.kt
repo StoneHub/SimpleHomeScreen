@@ -3,20 +3,6 @@ package com.stonecode.simplehomescreen.domain
 import kotlin.math.ln
 import kotlin.math.pow
 
-data class AppUsage(
-    val appId: AppId,
-    val label: String,
-    val lastUsedAtMillis: Long? = null,
-    val launchCount: Int = 0,
-) {
-    init {
-        require(label.isNotBlank()) { "label must not be blank" }
-        require(lastUsedAtMillis == null || lastUsedAtMillis >= 0) {
-            "lastUsedAtMillis must not be negative"
-        }
-        require(launchCount >= 0) { "launchCount must not be negative" }
-    }
-}
 data class UsageRankingConfig(
     val recencyWeight: Double = 0.65,
     val frequencyWeight: Double = 0.35,
