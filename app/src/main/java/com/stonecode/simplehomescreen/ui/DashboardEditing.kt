@@ -22,8 +22,10 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.SwapVert
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -77,12 +79,13 @@ internal fun EditCover(
     modifier: Modifier = Modifier,
 ) {
     val isSelected = editor.selectedId == item.id
-    val colors = MaterialTheme.colorScheme
+    // On the wallpaper only the content color is sure to stand out.
+    val frame = if (isSelected) LocalContentColor.current else MaterialTheme.colorScheme.outline
     val earlier = stringResource(R.string.move_earlier)
     val later = stringResource(R.string.move_later)
     Box(
         modifier
-            .border(if (isSelected) 2.dp else 1.dp, if (isSelected) colors.primary else colors.outline, shape)
+            .border(if (isSelected) 3.dp else 1.dp, frame, shape)
             .clip(shape)
             .clickable { editor.onSelect(item.id) }
             .semantics {
@@ -203,8 +206,9 @@ internal fun DashboardEditBar(
                 SortButton(canSort, onSort)
             }
         }
-        TextButton(onClick = onCancel) { Text(stringResource(android.R.string.cancel)) }
-        TextButton(onClick = onDone) { Text(stringResource(R.string.dashboard_done)) }
+        val colors = ButtonDefaults.textButtonColors(contentColor = LocalContentColor.current)
+        TextButton(onClick = onCancel, colors = colors) { Text(stringResource(android.R.string.cancel)) }
+        TextButton(onClick = onDone, colors = colors) { Text(stringResource(R.string.dashboard_done)) }
     }
 }
 

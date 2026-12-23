@@ -43,7 +43,7 @@ Still remaining for V1:
 - `IconCache` renders every icon at 160 px and keeps the old icon of an updated app until the launcher restarts.
 - Guided first-run flow, actionable failure and recovery UI, and safe cloud-backup exclusion for device-local widget and profile ids (Gate 7).
 - AGP 9 flag cleanup, and UI tests in CI, which only runs unit tests and lint (Gate 8).
-- A check on a physical Fold: folding and unfolding with the search, a menu or a dialog open.
+- A check on a physical Fold. On a foldable emulator, unfolding keeps the search with its text and keyboard, All Apps and edit mode; an open menu closes.
 
 ## Store text and pictures
 
