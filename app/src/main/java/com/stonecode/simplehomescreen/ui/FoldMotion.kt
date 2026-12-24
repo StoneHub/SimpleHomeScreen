@@ -34,8 +34,14 @@ import kotlin.math.exp
 /** The hinge has come to rest when it has not turned for this long. */
 private const val REST_MILLIS = 500L
 
-/** A screen that lights up this soon after the hinge turned does so because the phone was folded. */
-private const val FOLDING_MILLIS = 1_500L
+/** The system can take the home screen out of view for this long while it switches to the other screen. */
+private const val SWITCHING_MILLIS = 1_500L
+
+/** Coming from another app, the home screen knows this soon which screen it is on. */
+private const val ARRIVING_MILLIS = 300L
+
+/** After this long a phone that was being opened stays as it is. */
+private const val OPENING_MILLIS = 5_000L
 
 /** A hand holding the phone never keeps the hinge quite still. */
 private const val TREMOR_DEGREES = 3f
@@ -56,6 +62,17 @@ private const val MIN_TRAVEL_DEGREES = 40f
  */
 private const val LIGHT_UP_MILLIS = 250L
 
+/** How fast the home screen follows a hinge that tells every angle. */
+private const val SWAP_SPEED = 14f
+private const val TURN_SPEED = 30f
+
+/**
+ * Its own pace where the hinge does not. On its way out it is slow enough to still be moving when the
+ * other screen takes over, which takes 0.2 seconds or three, depending on the hand.
+ */
+private const val LEAVING_SPEED = 3f
+private const val ARRIVING_SPEED = 8f
+
 /** Null on a phone without a hinge. */
 internal val LocalFoldMotion = staticCompositionLocalOf<FoldMotion?> { null }
 
@@ -66,11 +83,16 @@ internal val LocalFoldMotion = staticCompositionLocalOf<FoldMotion?> { null }
  * there [swap] follows the hinge until the other screen takes over. That screen starts where the
  * first one left off and comes to rest in turn. A phone left half open counts as at rest too, so
  * the home screen never stays blurred.
+ *
+ * Samsung's phones only tell an app that they are closed, half open or flat. Nobody can follow
+ * that, so there the home screen moves at its own pace while the phone is opened. While it is
+ * folded, the screen goes dark 0.2 seconds after half open. That is too short for anything but a
+ * twitch, so the inner screen stays as it is.
  */
 @Stable
 internal class FoldMotion {
-    private val swapping = Follower(speed = 14f)
-    private val turning = Follower(speed = 30f)
+    private val swapping = Follower()
+    private val turning = Follower()
 
     /** 0 while the home screen is at rest, 1 where one screen takes over from the other. */
     val swap: Float get() = swapping.value
@@ -90,12 +112,19 @@ internal class FoldMotion {
 
     /** Flat until the sensor says something else. */
     private var hinge = 180f
+
+    /** Whether the hinge only knows 0, 90 and 180 degrees. */
+    private var inSteps = false
     private var turnedAt = Long.MIN_VALUE / 2
     private var turnedTo = 0f
     private var restsAt = 0f
     private var swapsAt = 0f
     private var justSwapped = false
     private var litAt = 0L
+
+    /** When the home screen came into view, and when it was last seen: later than now while it is in view. */
+    private var cameAt = 0L
+    private var seenAt = Long.MIN_VALUE / 2
 
     /** Not known at first. A phone that folds the other way has no second screen for the home screen. */
     private var opensLikeABook = false
@@ -121,15 +150,16 @@ internal class FoldMotion {
         hinge = angle
         turnedTo = angle
         restsAt = away
-        // Whatever the hinge did while nobody looked is over.
-        turnedAt = maxOf(turnedAt, now - FOLDING_MILLIS)
+        if (now - seenAt >= SWITCHING_MILLIS) cameAt = now
+        seenAt = Long.MAX_VALUE
         wake.trySend(Unit)
     }
 
     fun onHinge(angle: Float, now: Long) {
+        inSteps = angle % 90f == 0f && (inSteps || abs(angle - hinge) >= 90f)
         hinge = angle
         // On its way back to flat or closed, the phone can be folded again from any point.
-        restsAt = minOf(restsAt, away)
+        restsAt = if (inSteps && inner == true) away else minOf(restsAt, away)
         if (abs(angle - turnedTo) < TREMOR_DEGREES) return
         turnedTo = angle
         turnedAt = now
@@ -142,13 +172,17 @@ internal class FoldMotion {
         screen = size
         upright = isUpright
         if (isInner == inner) return
-        val folding = inner != null && isUpright && now - turnedAt < FOLDING_MILLIS
+        // Nothing but folding the phone brings a home screen that is in view to the other screen. The
+        // hinge may not have reported it yet: Samsung's only does so five times a second.
+        val folding = inner != null && isUpright &&
+            now - seenAt < SWITCHING_MILLIS && now - cameAt >= ARRIVING_MILLIS
         inner = isInner
         if (isInner) opensLikeABook = true
         restsAt = if (folding) 0f else away
         swapsAt = away
         swapping.jumpTo(if (folding) 1f else 0f)
         turning.jumpTo(turnTarget)
+        if (inSteps) restsAt = away
         justSwapped = folding
         wake.trySend(Unit)
     }
@@ -159,15 +193,17 @@ internal class FoldMotion {
         justSwapped = false
         if (now < litAt) return true
 
-        val atRest = now - turnedAt >= REST_MILLIS
+        val opening = inSteps && inner == false && hinge > 0f
+        val atRest = now - turnedAt >= if (opening) OPENING_MILLIS else REST_MILLIS
         if (atRest) {
             restsAt = away
             swapsAt = if (inner == true) INNER_TRAVEL_DEGREES else FRONT_TRAVEL_DEGREES
             // The front screen of a book. Other folding phones are dark when they are closed.
             if (inner == false && hinge < TREMOR_DEGREES * 3) opensLikeABook = true
         }
-        swapping.follow(swapTarget, seconds)
-        turning.follow(turnTarget, seconds)
+        val ownPace = if (swapTarget > swap) LEAVING_SPEED else ARRIVING_SPEED
+        swapping.follow(swapTarget, if (inSteps) ownPace else SWAP_SPEED, seconds)
+        turning.follow(turnTarget, if (inSteps) ownPace else TURN_SPEED, seconds)
         return !atRest || swap != 0f || turn != 0f
     }
 
@@ -188,15 +224,20 @@ internal class FoldMotion {
                 if (inner == false) front.remember(screen)
             }
         } finally {
-            // Nobody sees the home screen any more. It comes back at rest.
-            swapping.jumpTo(0f)
-            turning.jumpTo(0f)
+            stop(SystemClock.uptimeMillis())
         }
+    }
+
+    /** Nobody sees the home screen any more. It comes back at rest. */
+    fun stop(now: Long) {
+        seenAt = now
+        swapping.jumpTo(0f)
+        turning.jumpTo(0f)
     }
 }
 
 /** Follows a target the way a spring does that never overshoots. */
-private class Follower(private val speed: Float) {
+private class Follower {
     var value by mutableFloatStateOf(0f)
         private set
     private var velocity = 0f
@@ -206,7 +247,7 @@ private class Follower(private val speed: Float) {
         velocity = 0f
     }
 
-    fun follow(target: Float, seconds: Float) {
+    fun follow(target: Float, speed: Float, seconds: Float) {
         val distance = value - target
         val pull = velocity + speed * distance
         val fade = exp(-speed * seconds)
