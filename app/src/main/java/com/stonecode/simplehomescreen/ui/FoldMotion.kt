@@ -40,7 +40,7 @@ private const val SWITCHING_MILLIS = 1_500L
 /** Coming from another app, the home screen knows this soon which screen it is on. */
 private const val ARRIVING_MILLIS = 300L
 
-/** After this long a phone that was being opened stays as it is. */
+/** A phone that has been half open for this long is not being opened any more. */
 private const val OPENING_MILLIS = 5_000L
 
 /** A hand holding the phone never keeps the hinge quite still. */
@@ -58,7 +58,7 @@ private const val MIN_TRAVEL_DEGREES = 40f
 
 /**
  * A screen stays dark for a moment after the first picture for it is ready, so that picture waits.
- * No app is told when the screen lights up, so this is a guess.
+ * No app is told when the screen lights up. A Galaxy Z Fold lets it do so after 130 to 170 ms.
  */
 private const val LIGHT_UP_MILLIS = 250L
 
@@ -84,10 +84,10 @@ internal val LocalFoldMotion = staticCompositionLocalOf<FoldMotion?> { null }
  * first one left off and comes to rest in turn. A phone left half open counts as at rest too, so
  * the home screen never stays blurred.
  *
- * Samsung's phones only tell an app that they are closed, half open or flat. Nobody can follow
- * that, so there the home screen moves at its own pace while the phone is opened. While it is
- * folded, the screen goes dark 0.2 seconds after half open. That is too short for anything but a
- * twitch, so the inner screen stays as it is.
+ * Samsung's phones only tell an app that they are closed, half open or flat. There is nothing to
+ * follow in that, so the home screen moves at its own pace while such a phone is opened. While it
+ * is folded, the screen goes dark 0.2 seconds after half open. That is too short for anything but
+ * a twitch, so the inner screen stays as it is.
  */
 @Stable
 internal class FoldMotion {
@@ -193,7 +193,7 @@ internal class FoldMotion {
         justSwapped = false
         if (now < litAt) return true
 
-        val opening = inSteps && inner == false && hinge > 0f
+        val opening = inSteps && opensLikeABook && inner == false && hinge > 0f
         val atRest = now - turnedAt >= if (opening) OPENING_MILLIS else REST_MILLIS
         if (atRest) {
             restsAt = away

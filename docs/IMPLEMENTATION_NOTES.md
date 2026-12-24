@@ -54,10 +54,11 @@ On a phone that opens like a book, the home screen follows the hinge from the fr
 - `gliding` moves a thing from its place on the front screen to its place on the inner one, under the same key on both. What the front screen does not have fades in.
 - `HomeActivity` takes a new screen without restarting, because a restart would lose all this halfway. The two screens can differ in more than their size, so the manifest lists everything that belongs to a screen.
 - The first picture on the other screen stays for `LIGHT_UP_MILLIS`, since that screen is still dark at first and no app is told when it lights up. If the start of the movement is missing on a real phone, make it longer.
+- Samsung's phones only report 0, 90 and 180 degrees, five times a second. The sensors with the exact angle are for Samsung's own apps. Opened slowly, a Galaxy Z Fold said 90 two to three seconds before the inner screen came on. Opened fast, the screen can be first. Closed, it said 90 only 0.2 seconds before the screen went dark. So on such a phone the front screen keeps changing until the inner one takes over, the inner one then moves at its own pace, and nothing moves while the phone is folded.
 
 What it cannot do: an app cannot blur the wallpaper, so a haze in the wallpaper's own color covers it. The phone decides when a screen goes on or off, and if closing it locks it, only the inner screen's part is seen. Nothing moves while the phone is on its side, with animations turned off in Android, or on a phone that folds the other way.
 
-To look at one angle, start a foldable emulator, make `REST_MILLIS` longer and turn the hinge with `adb emu sensor set hinge-angle0 100`.
+To look at one angle, start a foldable emulator, make `REST_MILLIS` longer and turn the hinge with `adb emu sensor set hinge-angle0 100`. An emulator reports every angle, so also try it like a Samsung: `adb shell cmd device_state state 0` keeps the front screen on, set the hinge to 90, and `adb shell cmd device_state state reset` brings on the inner screen.
 
 ## Store text and pictures
 
