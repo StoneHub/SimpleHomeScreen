@@ -110,12 +110,14 @@ class FoldMotionTest {
     @Test
     fun `coming back to the home screen on the other screen is not folding`() {
         atRest(inner = false, angle = 0)
+        motion.stop(now)
         now += 60_000
         show(inner = true)
         motion.start(180f, now)
         assertTrue(wait(500).all { it == 0f })
 
         // The hinge can also report before the first layout.
+        motion.stop(now)
         now += 60_000
         motion.start(0f, now)
         show(inner = false)
@@ -126,11 +128,96 @@ class FoldMotionTest {
     fun `a home screen that is stopped while the screens swap still unfolds`() {
         atRest(inner = false, angle = 0)
         turn(0, 90, millis = 300)
+        motion.stop(now)
         now += 800
         motion.start(170f, now)
         show(inner = true)
         assertEquals(1f, motion.swap)
         assertEquals(0f, wait(1_000).last())
+    }
+
+    // The next six are a Galaxy Z Fold, which only reports 0, 90 and 180, with the times it took by hand.
+
+    @Test
+    fun `with three positions the front screen keeps changing until the inner one takes over`() {
+        atRest(inner = false, angle = 0)
+        motion.onHinge(90f, now)
+        val opening = wait(3_100)
+        assertFalling(opening.reversed())
+        assertTrue("still on its way after a second: ${opening[100]}", opening[100] in 0.5f..0.9f)
+        assertTrue(opening.last() > 0.95f)
+
+        show(inner = true)
+        assertEquals(1f, motion.swap)
+        val clearing = wait(1_500)
+        assertFalling(clearing)
+        assertTrue("long enough to see: ${clearing[50]}", clearing[50] > 0.3f)
+        assertEquals(0f, clearing.last())
+
+        motion.onHinge(180f, now)
+        assertTrue(wait(1_000).all { it == 0f })
+        assertEquals(0f, motion.turn)
+        assertFalse(moving)
+    }
+
+    @Test
+    fun `a front screen that turns sideways on the way still hands over to the inner one`() {
+        atRest(inner = false, angle = 0)
+        motion.onHinge(90f, now)
+        wait(900)
+        show(inner = false, isUpright = false)
+        assertEquals("sideways it is sharp", 0f, wait(1_300).last())
+        show(inner = false)
+        assertTrue(wait(1_000).last() > 0.5f)
+
+        show(inner = true)
+        assertEquals(1f, motion.swap)
+        assertEquals(0f, wait(1_500).last())
+    }
+
+    @Test
+    fun `the inner screen can light up before the hinge has reported anything`() {
+        atRest(inner = false, angle = 0)
+        show(inner = true)
+        assertEquals(1f, motion.swap)
+        val before = wait(100)
+        motion.onHinge(90f, now)
+        val clearing = before + wait(1_500)
+        assertFalling(clearing)
+        assertEquals(0f, clearing.last())
+    }
+
+    @Test
+    fun `with three positions nothing moves on the inner screen while the phone is folded`() {
+        atRest(inner = true, angle = 180)
+        for ((angle, millis) in listOf(90 to 2_600, 180 to 800, 90 to 170, 0 to 270)) {
+            motion.onHinge(angle.toFloat(), now)
+            assertTrue("at $angle", wait(millis).all { it == 0f })
+            assertEquals(0f, motion.turn)
+        }
+
+        // Only when the phone is set to stay on.
+        show(inner = false)
+        assertEquals(1f, motion.swap)
+        assertEquals(0f, wait(1_500).last())
+    }
+
+    @Test
+    fun `with three positions a phone closed again halfway is sharp`() {
+        atRest(inner = false, angle = 0)
+        motion.onHinge(90f, now)
+        assertTrue(wait(600).last() > 0.3f)
+        motion.onHinge(0f, now)
+        assertEquals(0f, wait(2_000).last())
+        assertFalse(moving)
+    }
+
+    @Test
+    fun `with three positions a front screen left half open is sharp`() {
+        atRest(inner = false, angle = 0)
+        motion.onHinge(90f, now)
+        assertEquals(0f, wait(7_000).last())
+        assertFalse(moving)
     }
 
     @Test
