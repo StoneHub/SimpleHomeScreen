@@ -29,6 +29,7 @@
 
         <activity
             android:name=".ui.HomeActivity"
+            android:configChanges="colorMode|density|keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize|touchscreen"
             android:exported="true"
             android:excludeFromRecents="true"
             android:launchMode="singleTask"

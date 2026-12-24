@@ -3,7 +3,6 @@ package com.stonecode.simplehomescreen.ui
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -12,12 +11,15 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -30,6 +32,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.core.graphics.drawable.toBitmap
 import com.stonecode.simplehomescreen.R
 import com.stonecode.simplehomescreen.storage.DashboardItem
@@ -74,8 +77,9 @@ internal fun DashboardPage(
     fun PinsArea(width: Dp, modifier: Modifier) {
         Box(
             modifier = modifier
-                .width(width)
                 .verticalScroll(rememberScrollState(), reverseScrolling = pinsAtBottom)
+                .wrapContentWidth(Alignment.Start)
+                .width(width)
                 .padding(horizontal = EdgePadding, vertical = VerticalPadding),
             contentAlignment = if (pinsAtBottom) Alignment.BottomCenter else Alignment.TopCenter,
         ) {
@@ -118,15 +122,24 @@ internal fun DashboardPage(
                     }
                 } else {
                     val named = maxHeight >= NamedListMinHeight + VerticalPadding * 2
-                    Row {
-                        PinsArea(pageWidth * PINS_SHARE, Modifier.fillMaxHeight())
+                    val fold = LocalFoldMotion.current
+                    val gliding by remember(fold) { derivedStateOf { fold != null && fold.swap > 0f } }
+                    Box {
+                        // On their way in from the right the pins pass over the list. So they have the
+                        // whole page to move in, but at rest the list is on top and gets the touches.
+                        PinsArea(pageWidth * PINS_SHARE, Modifier.zIndex(if (gliding) 1f else 0f).fillMaxSize())
                         if (editor == null) {
-                            val listPadding = Modifier.padding(top = VerticalPadding, end = EdgePadding, bottom = VerticalPadding)
+                            val listPadding = Modifier
+                                .align(Alignment.TopEnd)
+                                .width(pageWidth * (1 - PINS_SHARE))
+                                .padding(top = VerticalPadding, end = EdgePadding, bottom = VerticalPadding)
+                            val listScroll = rememberScrollState()
                             AppList(
-                                modifier = if (named) {
-                                    listPadding.heightIn(max = NamedListMaxHeight).fillMaxHeight()
-                                } else {
-                                    listPadding.verticalScroll(rememberScrollState())
+                                modifier = when {
+                                    named -> listPadding.heightIn(max = NamedListMaxHeight).fillMaxHeight()
+                                    // Scrolling would cut off what is still outside the list.
+                                    gliding -> listPadding
+                                    else -> listPadding.verticalScroll(listScroll)
                                 },
                                 named = named,
                             )
@@ -156,7 +169,7 @@ private fun Pins(
             text = stringResource(R.string.dashboard_empty),
             style = MaterialTheme.typography.bodyMedium.copy(shadow = LocalWallpaperShadow.current),
             textAlign = TextAlign.Center,
-            modifier = Modifier.padding(horizontal = 32.dp, vertical = 48.dp),
+            modifier = Modifier.emerging().padding(horizontal = 32.dp, vertical = 48.dp),
         )
         return
     }
@@ -196,7 +209,7 @@ private fun PinnedApp(
     editor: DashboardEditor?,
     appMenu: (AppTile) -> List<MenuAction>,
 ) {
-    Box(Modifier.appCellSize()) {
+    Box(Modifier.gliding(item.id).appCellSize()) {
         AppCell(app, appMenu, iconSize, if (editor == null) Modifier else Modifier.clearAndSetSemantics {})
         if (editor != null) EditCover(item, app.label, editor, AppCellShape, Modifier.matchParentSize())
     }
@@ -209,7 +222,7 @@ private fun PinnedWidget(
     widgets: WidgetController,
     editor: DashboardEditor?,
 ) {
-    Box(Modifier.size(size)) {
+    Box(Modifier.gliding(item.id).size(size)) {
         WidgetTile(widgets, item.appWidgetId, item.provider, size, Modifier.clip(WidgetShape), interactive = editor == null)
         if (editor != null) {
             val name = widgets.nameOf(item.appWidgetId, item.provider)

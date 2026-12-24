@@ -65,7 +65,9 @@ internal fun CategoryPage(
                         )
                     }
                     items(apps, key = { it.key }) { app ->
-                        Box(contentAlignment = Alignment.Center) { AppCell(app, appMenu, iconSize.iconDp) }
+                        Box(contentAlignment = Alignment.Center) {
+                            AppCell(app, appMenu, iconSize.iconDp, Modifier.gliding(app.key))
+                        }
                     }
                 }
             }

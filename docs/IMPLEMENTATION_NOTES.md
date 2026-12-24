@@ -32,6 +32,7 @@ Implemented, and covered by unit tests or by UI tests on an emulator:
 - Versioned, fsynced atomic `workspace.json` persistence with v0 migration backup and `RecoveryRequired` reporting. Items arranged on the grid of 0.2.0 load in reading order.
 - Dashboard pages with small, medium and large widgets and apps flowing around them, each page with its own name, icon size and place for the pins (top or bottom). Edit mode collects changes in a draft, which is saved or dropped as a whole.
 - The app list, below the pins on a narrow screen and beside them on a wide one. `HomeListReplayTest` replays simulated phone use against simpler rules, to show that a change to `AppLikelihood` helps.
+- The home screen's way from one screen of a folding phone to the other, see [Folding](#folding).
 - The sheet with every app and the search, a dock of up to six apps, hidden apps, manual category overrides, the user's own categories, and widgets on category pages.
 - Flow-backed `PreferencesStore` (columns, icon size per page, bottom bar tabs, category visibility, hidden apps, navigation layout, onboarding flag).
 - R8 release builds through `.github/workflows/release.yml`. Run it by hand on a branch for a signed APK without a release.
@@ -42,7 +43,21 @@ Still remaining for V1:
 - `IconCache` renders every icon at 160 px and keeps the old icon of an updated app until the launcher restarts.
 - Guided first-run flow, actionable failure and recovery UI, and safe cloud-backup exclusion for device-local widget and profile ids (Gate 7).
 - AGP 9 flag cleanup, and UI tests in CI, which only runs unit tests and lint (Gate 8).
-- A check on a physical Fold. On a foldable emulator, unfolding keeps the search with its text and keyboard, All Apps and edit mode; an open menu closes.
+- A check on a physical Fold, above all of how smoothly it folds: an emulator draws that far slower than a phone. On a foldable emulator, unfolding keeps the search with its text and keyboard, All Apps and edit mode; an open menu closes.
+
+## Folding
+
+On a phone that opens like a book, the home screen follows the hinge from the front screen to the inner one and back.
+
+- `FoldMotion` turns the angle of the hinge into `swap`: 0 where the home screen is at rest, 1 where one screen takes over from the other. A phone left half open counts as at rest too, so nothing stays blurred.
+- `foldGlass` shows the moving half of the phone as a pane of frosted glass in front of a picture that stays where it is. The right half of the inner screen lies where the front screen was.
+- `gliding` moves a thing from its place on the front screen to its place on the inner one, under the same key on both. What the front screen does not have fades in.
+- `HomeActivity` takes a new screen without restarting, because a restart would lose all this halfway. The two screens can differ in more than their size, so the manifest lists everything that belongs to a screen.
+- The first picture on the other screen stays for `LIGHT_UP_MILLIS`, since that screen is still dark at first and no app is told when it lights up. If the start of the movement is missing on a real phone, make it longer.
+
+What it cannot do: an app cannot blur the wallpaper, so a haze in the wallpaper's own color covers it. The phone decides when a screen goes on or off, and if closing it locks it, only the inner screen's part is seen. Nothing moves while the phone is on its side, with animations turned off in Android, or on a phone that folds the other way.
+
+To look at one angle, start a foldable emulator, make `REST_MILLIS` longer and turn the hinge with `adb emu sensor set hinge-angle0 100`.
 
 ## Store text and pictures
 

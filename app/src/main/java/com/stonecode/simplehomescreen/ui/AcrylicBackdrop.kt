@@ -32,13 +32,16 @@ import androidx.compose.ui.unit.dp
  *
  * Text drawn directly on the wallpaper follows the wallpaper, not the system theme: light
  * text with a shadow by default, dark text when the wallpaper says it suits dark text.
+ *
+ * On a folding phone everything in it also moves with the hinge, see [FoldMotion].
  */
 @Composable
 internal fun PolarizedAcrylicBackdrop(
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    val darkText = rememberWallpaperSupportsDarkText()
+    val wallpaper = rememberWallpaperColors()
+    val darkText = wallpaper.supportsDarkText()
     val scrim = if (darkText) Color.White else Color.Black
     val onWallpaper = if (darkText) Color(0xFF111318) else Color.White
     val shadow = Shadow(
@@ -46,10 +49,12 @@ internal fun PolarizedAcrylicBackdrop(
         offset = Offset(0f, 1f),
         blurRadius = 6f,
     )
+    val fold = rememberFoldMotion()
 
     Box(
         modifier = modifier
             .fillMaxSize()
+            .foldGlass(fold, haze = wallpaper?.let { Color(it.primaryColor.toArgb()) } ?: scrim)
             .drawWithCache {
                 val top = Brush.verticalGradient(
                     0f to scrim.copy(alpha = 0.28f),
@@ -72,6 +77,7 @@ internal fun PolarizedAcrylicBackdrop(
         CompositionLocalProvider(
             LocalContentColor provides onWallpaper,
             LocalWallpaperShadow provides shadow,
+            LocalFoldMotion provides fold,
         ) {
             content()
         }
@@ -82,22 +88,21 @@ internal fun PolarizedAcrylicBackdrop(
 internal val LocalWallpaperShadow = staticCompositionLocalOf<Shadow?> { null }
 
 @Composable
-private fun rememberWallpaperSupportsDarkText(): Boolean {
+private fun rememberWallpaperColors(): WallpaperColors? {
     val context = LocalContext.current
     val wallpapers = remember(context) { WallpaperManager.getInstance(context) }
-    var darkText by remember { mutableStateOf(wallpapers.supportsDarkText()) }
+    var current by remember {
+        mutableStateOf(runCatching { wallpapers.getWallpaperColors(WallpaperManager.FLAG_SYSTEM) }.getOrNull())
+    }
     DisposableEffect(wallpapers) {
         val listener = WallpaperManager.OnColorsChangedListener { colors, which ->
-            if (which and WallpaperManager.FLAG_SYSTEM != 0) darkText = colors.supportsDarkText()
+            if (which and WallpaperManager.FLAG_SYSTEM != 0) current = colors
         }
         wallpapers.addOnColorsChangedListener(listener, Handler(Looper.getMainLooper()))
         onDispose { wallpapers.removeOnColorsChangedListener(listener) }
     }
-    return darkText
+    return current
 }
-
-private fun WallpaperManager.supportsDarkText(): Boolean =
-    runCatching { getWallpaperColors(WallpaperManager.FLAG_SYSTEM) }.getOrNull().supportsDarkText()
 
 private fun WallpaperColors?.supportsDarkText(): Boolean =
     this != null && colorHints and WallpaperColors.HINT_SUPPORTS_DARK_TEXT != 0

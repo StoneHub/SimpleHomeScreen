@@ -58,7 +58,7 @@ internal fun HomeBottomBar(
                     PageIndicator(
                         pageCount = dashboardPages + categories.size,
                         currentPage = currentPage,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).gliding("dots"),
                     )
                     // As wide as the button, so the dots are in the middle of the screen.
                     Spacer(Modifier.width(40.dp))
@@ -82,7 +82,7 @@ internal fun HomeBottomBar(
                     onSelect = { tab -> onShowPage(if (tab == 0) 0 else dashboardPages + tab - 1) },
                     visibleTabs = visibleTabs,
                     outerPadding = PaddingValues(0.dp),
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).glidingBounds("strip"),
                 )
             }
         }
@@ -94,6 +94,7 @@ private fun AllAppsButton(size: Dp, enabled: Boolean, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Box(
         modifier = Modifier
+            .gliding("all apps")
             .size(size)
             .glass(RoundedCornerShape(32.dp))
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick),

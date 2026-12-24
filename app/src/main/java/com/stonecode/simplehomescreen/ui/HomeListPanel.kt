@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FilledTonalButton
@@ -38,6 +39,7 @@ import com.stonecode.simplehomescreen.domain.HomeList
 
 private val IconSizeInRow = 48.dp
 private val IconSizeByName = 40.dp
+private val LinePadding = 12.dp
 
 /** The panel needs this much height to give each app its own line, and looks empty with more than the maximum. */
 internal val NamedListMinHeight = 48.dp * (2 * HOME_ROW_APPS) + 32.dp * 2 + 16.dp
@@ -64,21 +66,25 @@ internal fun HomeListPanel(
         LocalContentColor provides MaterialTheme.colorScheme.onSurface,
         LocalWallpaperShadow provides null,
     ) {
-        Column(modifier.solidGlass(RoundedCornerShape(28.dp)).padding(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Title(R.string.home_list_likely, Modifier.weight(1f))
-                // Launches from the home screen are known without access, so there can be guesses.
-                if (needsUsageAccess && list.likely.isNotEmpty()) UsageAccessLink(onAllowUsageAccess)
-            }
-            Apps(list.likely, named, appMenu) {
-                when {
-                    needsUsageAccess -> UsageAccessPrompt(onAllowUsageAccess)
-                    !loading -> EmptyNote()
+        Box(modifier) {
+            // Apart from the apps, so that they can glide in from outside the panel.
+            Box(Modifier.matchParentSize().glidingBounds("list").solidGlass(RoundedCornerShape(28.dp)))
+            Column(Modifier.padding(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Title(R.string.home_list_likely, Modifier.weight(1f))
+                    // Launches from the home screen are known without access, so there can be guesses.
+                    if (needsUsageAccess && list.likely.isNotEmpty()) UsageAccessLink(onAllowUsageAccess)
                 }
-            }
-            Title(R.string.home_list_recent)
-            Apps(list.recent, named, appMenu) {
-                if (!loading) EmptyNote()
+                Apps(list.likely, named, appMenu) {
+                    when {
+                        needsUsageAccess -> UsageAccessPrompt(onAllowUsageAccess)
+                        !loading -> EmptyNote()
+                    }
+                }
+                Title(R.string.home_list_recent)
+                Apps(list.recent, named, appMenu) {
+                    if (!loading) EmptyNote()
+                }
             }
         }
     }
@@ -90,7 +96,11 @@ private fun Title(@StringRes title: Int, modifier: Modifier = Modifier) {
         text = stringResource(title),
         style = MaterialTheme.typography.labelMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = modifier.padding(horizontal = 12.dp, vertical = 8.dp).semantics { heading() },
+        modifier = modifier
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .semantics { heading() }
+            .wrapContentWidth(Alignment.Start)
+            .gliding(title),
     )
 }
 
@@ -120,7 +130,8 @@ private fun ColumnScope.Apps(
                     Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                         val app = apps.getOrNull(place)
                         if (app != null) {
-                            AppCell(app, appMenu, IconSizeInRow)
+                            val glide = Modifier.glidingByIcon(app.inList, IconSizeInRow, AppCellPadding, Alignment.TopCenter)
+                            AppCell(app, appMenu, IconSizeInRow, glide)
                         } else {
                             IconWithLabel("", Modifier.clearAndSetSemantics {}) { Spacer(Modifier.size(IconSizeInRow)) }
                         }
@@ -135,9 +146,10 @@ private fun ColumnScope.Apps(
 /** An app as a line: its icon, then its name. */
 @Composable
 private fun AppLine(app: AppTile, menu: (AppTile) -> List<MenuAction>) {
-    AppButton(app, menu, Modifier.fillMaxSize().clip(AppCellShape)) {
+    val glide = Modifier.glidingByIcon(app.inList, IconSizeByName, LinePadding, Alignment.CenterStart)
+    AppButton(app, menu, glide.fillMaxSize().clip(AppCellShape)) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = LinePadding),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -147,15 +159,19 @@ private fun AppLine(app: AppTile, menu: (AppTile) -> List<MenuAction>) {
                 style = MaterialTheme.typography.bodyLarge,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.emerging(),
             )
         }
     }
 }
 
+/** The same app can be a pin as well, and that glides on its own. */
+private val AppTile.inList: String get() = "list:$key"
+
 @Composable
 private fun UsageAccessPrompt(onAllow: () -> Unit) {
     Row(
-        modifier = Modifier.padding(horizontal = 12.dp),
+        modifier = Modifier.emerging().padding(horizontal = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -176,6 +192,7 @@ private fun UsageAccessLink(onAllow: () -> Unit) {
         style = MaterialTheme.typography.labelMedium,
         color = MaterialTheme.colorScheme.primary,
         modifier = Modifier
+            .emerging()
             .clip(CircleShape)
             .clickable(role = Role.Button, onClick = onAllow)
             .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -189,6 +206,6 @@ private fun EmptyNote() {
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         textAlign = TextAlign.Center,
-        modifier = Modifier.padding(horizontal = 12.dp),
+        modifier = Modifier.emerging().padding(horizontal = 12.dp),
     )
 }

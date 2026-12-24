@@ -42,6 +42,7 @@ internal fun BottomDock(
     ) {
         Row(
             modifier = Modifier
+                .gliding("dock")
                 .widthIn(max = DockMaxWidth)
                 .height(64.dp)
                 .glass(RoundedCornerShape(24.dp))
