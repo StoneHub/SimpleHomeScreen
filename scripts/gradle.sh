@@ -18,7 +18,7 @@ if [ "$code" -eq 0 ]; then
     exit 0
 fi
 
-# Compiler errors, then each failed test with its message, then Gradle's own explanation.
+# Compiler errors, then each failed test and its line, then Gradle's own explanation.
 grep -E '^e: ' "$log" | awk '!seen[$0]++' | head -30
 grep -E -A 2 ' FAILED$' "$log" | grep -v '^> Task' | head -40
 awk '/^\* What went wrong:/ { on = 1 } /^\* Try:/ { on = 0 } on' "$log" | head -40

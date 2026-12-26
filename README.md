@@ -62,6 +62,8 @@ Simple Home is in active pre-V1 development following an honest, gate-verified r
 ANDROID_SERIAL=emulator-5554 ./gradlew connectedDebugAndroidTest
 ```
 
+`scripts/gradle.sh` takes the same tasks and prints only the result or the errors. Use it instead of piping `./gradlew` through `tail` or `grep`, which reports success for a failed build.
+
 ## Architecture
 
 - `domain/` — Pure Kotlin models and engines (`AppId`, `CategoryRuleEngine`, `AppLikelihood` and `buildHomeList`, `AppSearch`, `UsageRanking`) with zero Android dependencies.
