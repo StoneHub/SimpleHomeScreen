@@ -64,7 +64,7 @@ To look at one angle, start a foldable emulator, make `REST_MILLIS` longer and t
 
 The F-Droid hub (`StoneHub/fdroid`) reads `fastlane/metadata` from `master` each time it builds, not from the release tag. So the description and the pictures there have to match the released version: change them together with a release, not before. `changelogs/<versionCode>.txt` only shows once that version is out, so it can be written ahead.
 
-For 0.3.0 that means: rewrite `full_description.txt`, which still tells of the grid and of suggested apps on the dashboard, and copy the new pictures from `docs/screenshots`.
+The text and pictures were last updated for 0.3.0. The pictures are copies of those in `docs/screenshots`.
 
 ## Development gates
 
