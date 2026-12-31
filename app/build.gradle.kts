@@ -12,8 +12,8 @@ android {
         applicationId = "com.stonecode.simplehomescreen"
         minSdk = 33
         targetSdk = 36
-        versionCode = 6
-        versionName = "0.3.0"
+        versionCode = 7
+        versionName = "0.3.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true

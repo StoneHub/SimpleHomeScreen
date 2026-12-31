@@ -1,0 +1,1 @@
+Faster cold start: the home screen opens immediately while icons finish loading in the background. Dashboard edits now save off the main thread so pinning and rearranging stay smooth. App icons refresh after updates, and returning to Home checks usage once.
