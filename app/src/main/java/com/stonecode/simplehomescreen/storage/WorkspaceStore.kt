@@ -10,6 +10,10 @@ import java.io.FileOutputStream
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
 
 /** Stable identity for an app, including the Android user/profile that owns it. */
 data class StoredAppId(
@@ -288,4 +292,36 @@ class WorkspaceStore(context: Context) {
     fun loadWorkspace(): WorkspaceLoadResult = store.load()
 
     fun saveWorkspace(workspace: Workspace): WorkspaceSaveResult = store.save(workspace)
+}
+
+/**
+ * Serializes durable workspace writes onto a background coroutine scope so `fsync()` never blocks
+ * the UI thread. Uses a conflated channel so rapid bursts of edits coalesce cleanly to the latest
+ * immutable snapshot without out-of-order overwrites.
+ */
+internal class WorkspaceWriteQueue(
+    private val persist: (Workspace) -> WorkspaceSaveResult,
+    scope: CoroutineScope,
+    private val onResult: (WorkspaceSaveResult) -> Unit = {},
+) {
+    private val pending = Channel<Workspace>(Channel.CONFLATED)
+    private val worker: Job = scope.launch {
+        for (workspace in pending) {
+            onResult(persist(workspace))
+        }
+    }
+
+    fun enqueue(workspace: Workspace) {
+        pending.trySend(workspace)
+    }
+
+    /** Lets any in-flight or latest queued write finish durably, then lets the worker exit. */
+    fun close() {
+        pending.close()
+    }
+
+    suspend fun flushAndClose() {
+        pending.close()
+        worker.join()
+    }
 }

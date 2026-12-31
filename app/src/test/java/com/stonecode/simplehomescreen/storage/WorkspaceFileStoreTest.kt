@@ -2,6 +2,12 @@ package com.stonecode.simplehomescreen.storage
 
 import java.io.File
 import java.nio.file.Files
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -249,5 +255,53 @@ class WorkspaceFileStoreTest {
         val result = store.load() as WorkspaceLoadResult.RecoveryRequired
 
         assertTrue(result.problem is WorkspaceProblem.InvalidData)
+    }
+
+    @Test
+    fun writeQueuePersistsLatestSnapshotOffMainThreadAndReportsFailures() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val results = mutableListOf<WorkspaceSaveResult>()
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val written = mutableListOf<Map<Int, String>>()
+
+        val queue = WorkspaceWriteQueue(
+            persist = { candidate ->
+                written += candidate.dashboardPageNames
+                if (written.size == 1) {
+                    started.countDown()
+                    assertTrue(release.await(5, TimeUnit.SECONDS))
+                }
+                store.save(candidate)
+            },
+            scope = scope,
+            onResult = { results += it },
+        )
+
+        queue.enqueue(Workspace(dashboardPageNames = mapOf(0 to "First")))
+        assertTrue(started.await(5, TimeUnit.SECONDS))
+        // Rapid burst while First is in flight coalesces to Third in strict order.
+        queue.enqueue(Workspace(dashboardPageNames = mapOf(0 to "Second")))
+        queue.enqueue(Workspace(dashboardPageNames = mapOf(0 to "Third")))
+        release.countDown()
+        queue.flushAndClose()
+
+        assertEquals(listOf(mapOf(0 to "First"), mapOf(0 to "Third")), written)
+        assertTrue(results.all { it == WorkspaceSaveResult.Saved })
+        val loaded = store.load() as WorkspaceLoadResult.Loaded
+        assertEquals(mapOf(0 to "Third"), loaded.workspace.dashboardPageNames)
+
+        // Write failure surfaces through onResult.
+        val failureResults = mutableListOf<WorkspaceSaveResult>()
+        val blocked = File(directory, "blocked").apply { assertTrue(mkdir()) }
+        val failingQueue = WorkspaceWriteQueue(
+            persist = WorkspaceFileStore(blocked)::save,
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+            onResult = { failureResults += it },
+        )
+        failingQueue.enqueue(Workspace())
+        failingQueue.flushAndClose()
+        assertEquals(1, failureResults.size)
+        assertTrue(failureResults.single() is WorkspaceSaveResult.Failed)
     }
 }

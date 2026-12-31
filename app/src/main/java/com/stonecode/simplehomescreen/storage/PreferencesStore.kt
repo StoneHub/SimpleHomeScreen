@@ -52,17 +52,34 @@ class PreferencesStore(context: Context) {
     private val _preferences = MutableStateFlow(readSnapshot())
     val preferences: StateFlow<LauncherPreferences> = _preferences.asStateFlow()
 
+    /** Suppresses redundant `readSnapshot()` reloads triggered synchronously by our own writes. */
+    private var selfWriteDepth = 0
+
     // Keep a strong reference because SharedPreferences stores listeners weakly.
     private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
-        _preferences.value = readSnapshot()
+        if (selfWriteDepth == 0) {
+            _preferences.value = readSnapshot()
+        }
     }
 
     init {
-        val saved = rawHiddenCategoryIds()
-        val migrated = migrateHiddenCategoryIds(saved)
-        if (migrated != saved) {
-            prefs.edit().putStringSet(KEY_HIDDEN_CATEGORIES, migrated).apply()
-            _preferences.value = readSnapshot()
+        val savedCategories = rawHiddenCategoryIds()
+        val migratedCategories = migrateHiddenCategoryIds(savedCategories)
+        val savedApps = rawHiddenAppIds()
+        val migratedApps = migrateHiddenAppIds(savedApps)
+        if (migratedCategories != savedCategories || migratedApps != savedApps) {
+            prefs.edit().apply {
+                if (migratedCategories != savedCategories) {
+                    putStringSet(KEY_HIDDEN_CATEGORIES, migratedCategories)
+                }
+                if (migratedApps != savedApps) {
+                    putStringSet(KEY_HIDDEN_APPS, migratedApps)
+                }
+            }.apply()
+            _preferences.value = _preferences.value.copy(
+                hiddenCategoryIds = migratedCategories,
+                hiddenAppIds = migratedApps,
+            )
         }
         prefs.registerOnSharedPreferenceChangeListener(listener)
     }
@@ -71,18 +88,27 @@ class PreferencesStore(context: Context) {
         prefs.unregisterOnSharedPreferenceChangeListener(listener)
     }
 
+    private inline fun editSelf(block: SharedPreferences.Editor.() -> Unit) {
+        selfWriteDepth++
+        try {
+            prefs.edit().apply(block).apply()
+        } finally {
+            selfWriteDepth--
+        }
+    }
+
     var gridColumns: Int
         get() = _preferences.value.gridColumns
         set(value) {
             val clamped = value.coerceIn(MIN_GRID_COLUMNS, MAX_GRID_COLUMNS)
-            prefs.edit().putInt(KEY_GRID_COLUMNS, clamped).apply()
+            editSelf { putInt(KEY_GRID_COLUMNS, clamped) }
             _preferences.value = _preferences.value.copy(gridColumns = clamped)
         }
 
     var navigationLayout: NavigationLayout
         get() = _preferences.value.navigationLayout
         set(value) {
-            prefs.edit().putString(KEY_NAVIGATION_LAYOUT, value.storageKey).apply()
+            editSelf { putString(KEY_NAVIGATION_LAYOUT, value.storageKey) }
             _preferences.value = _preferences.value.copy(navigationLayout = value)
         }
 
@@ -90,24 +116,26 @@ class PreferencesStore(context: Context) {
         get() = _preferences.value.stripVisibleTabs
         set(value) {
             val clamped = value.coerceIn(MIN_STRIP_VISIBLE_TABS, MAX_STRIP_VISIBLE_TABS)
-            prefs.edit().putInt(KEY_STRIP_VISIBLE_TABS, clamped).apply()
+            editSelf { putInt(KEY_STRIP_VISIBLE_TABS, clamped) }
             _preferences.value = _preferences.value.copy(stripVisibleTabs = clamped)
         }
 
     fun setPageIconSize(pageKey: String, size: IconSize) {
         val key = KEY_ICON_SIZE_PREFIX + pageKey
-        if (size == IconSize.MEDIUM) {
-            prefs.edit().remove(key).apply()
+        val updated = if (size == IconSize.MEDIUM) {
+            editSelf { remove(key) }
+            _preferences.value.pageIconSizes - pageKey
         } else {
-            prefs.edit().putString(key, size.storageKey).apply()
+            editSelf { putString(key, size.storageKey) }
+            _preferences.value.pageIconSizes + (pageKey to size)
         }
-        _preferences.value = _preferences.value.copy(pageIconSizes = readPageIconSizes())
+        _preferences.value = _preferences.value.copy(pageIconSizes = updated)
     }
 
     var onboardingCompleted: Boolean
         get() = _preferences.value.onboardingCompleted
         set(value) {
-            prefs.edit().putBoolean(KEY_ONBOARDING_COMPLETED, value).apply()
+            editSelf { putBoolean(KEY_ONBOARDING_COMPLETED, value) }
             _preferences.value = _preferences.value.copy(onboardingCompleted = value)
         }
 
@@ -120,7 +148,7 @@ class PreferencesStore(context: Context) {
         } else {
             _preferences.value.hiddenCategoryIds + categoryId.value
         }
-        prefs.edit().putStringSet(KEY_HIDDEN_CATEGORIES, updated).apply()
+        editSelf { putStringSet(KEY_HIDDEN_CATEGORIES, updated) }
         _preferences.value = _preferences.value.copy(hiddenCategoryIds = updated)
     }
 
@@ -138,7 +166,7 @@ class PreferencesStore(context: Context) {
         } else {
             _preferences.value.hiddenAppIds - key
         }
-        prefs.edit().putStringSet(KEY_HIDDEN_APPS, updated).apply()
+        editSelf { putStringSet(KEY_HIDDEN_APPS, updated) }
         _preferences.value = _preferences.value.copy(hiddenAppIds = updated)
     }
 

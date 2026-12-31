@@ -31,14 +31,16 @@ class AndroidUsageStats(private val context: Context) {
         ) == AppOpsManager.MODE_ALLOWED
     }
 
+    internal data class UsageSnapshot(
+        val hasAccess: Boolean,
+        val visitsByPackage: Map<String, List<Long>>,
+    )
+
     /**
-     * When each package was opened during the last [LOOKBACK_MS], for this process's user: Android
-     * shows no events from other profiles. Android itself keeps them for about ten days.
-     *
-     * The first call reads everything. Later calls read only what happened since, which makes this
-     * cheap enough to call on every return to the home screen. Calls must not overlap.
+     * Reads usage-access state and incremental usage events in one background pass so returning
+     * to Home checks AppOps only once. Calls must not overlap.
      */
-    internal suspend fun visitsByPackage(nowMillis: Long): Map<String, List<Long>> = withContext(Dispatchers.IO) {
+    internal suspend fun readSnapshot(nowMillis: Long): UsageSnapshot = withContext(Dispatchers.IO) {
         val hasAccess = hasAccess()
         // Start over without access, so nothing learned before it was taken away stays in use, and
         // when the clock was set back, because the old times are then in the future.
@@ -47,8 +49,11 @@ class AndroidUsageStats(private val context: Context) {
             newestEventAt = NEVER
         }
         if (hasAccess) readNewEvents(nowMillis)
-        history.visitsByPackage()
+        UsageSnapshot(hasAccess = hasAccess, visitsByPackage = history.visitsByPackage())
     }
+
+    internal suspend fun visitsByPackage(nowMillis: Long): Map<String, List<Long>> =
+        readSnapshot(nowMillis).visitsByPackage
 
     private fun readNewEvents(nowMillis: Long) {
         val oldest = nowMillis - LOOKBACK_MS

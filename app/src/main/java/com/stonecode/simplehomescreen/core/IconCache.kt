@@ -8,6 +8,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
+import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.Drawable
 import android.os.UserHandle
 import androidx.collection.LruCache
@@ -16,38 +17,69 @@ import androidx.compose.ui.graphics.asImageBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+internal fun iconCacheKey(componentShortName: String, userSerial: Long): String =
+    "$componentShortName@$userSerial"
+
+internal fun isCacheKeyForPackage(key: String, packageName: String, userSerial: Long): Boolean {
+    val separator = key.lastIndexOf('@')
+    if (separator <= 0) return false
+    val keySerial = key.substring(separator + 1).toLongOrNull() ?: return false
+    if (userSerial >= 0L && keySerial != userSerial) return false
+    val component = key.substring(0, separator)
+    return component.substringBefore('/') == packageName
+}
+
 class IconCache(
     private val context: Context,
     maxEntries: Int = DEFAULT_MAX_ENTRIES
 ) {
     private val packageManager = context.packageManager
+    private val launcherApps = context.getSystemService(LauncherApps::class.java)
 
     private val memory = object : LruCache<String, Bitmap>(maxEntries) {
         override fun sizeOf(key: String, value: Bitmap): Int = 1
     }
 
-    suspend fun get(component: ComponentName, user: UserHandle): ImageBitmap =
-        withContext(Dispatchers.IO) {
-            val key = "${component.flattenToShortString()}@${user.hashCode()}"
-            memory.get(key)?.let { return@withContext it.asImageBitmap() }
+    /** Lightweight transparent placeholder painted immediately while icons decode in the background. */
+    val placeholder: ImageBitmap =
+        Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888).asImageBitmap()
 
-            val bitmap = runCatching {
-                loadDrawable(component, user).renderBitmap()
-            }.recoverCatching {
-                packageManager.defaultActivityIcon.renderBitmap()
-            }.getOrElse {
-                Bitmap.createBitmap(ICON_SIZE_PX, ICON_SIZE_PX, Bitmap.Config.ARGB_8888)
-            }
-            memory.put(key, bitmap)
-            bitmap.asImageBitmap()
+    fun peek(component: ComponentName, userSerial: Long): ImageBitmap? =
+        memory.get(iconCacheKey(component.flattenToShortString(), userSerial))?.asImageBitmap()
+
+    suspend fun get(
+        component: ComponentName,
+        user: UserHandle,
+        userSerial: Long,
+        iconLoader: IconLoader? = null,
+    ): ImageBitmap = withContext(Dispatchers.IO) {
+        val key = iconCacheKey(component.flattenToShortString(), userSerial)
+        memory.get(key)?.let { return@withContext it.asImageBitmap() }
+
+        val bitmap = runCatching {
+            val drawable = iconLoader?.load() ?: loadDrawable(component, user)
+            drawable.renderBitmap()
+        }.recoverCatching {
+            packageManager.defaultActivityIcon.renderBitmap()
+        }.getOrElse {
+            Bitmap.createBitmap(ICON_SIZE_PX, ICON_SIZE_PX, Bitmap.Config.ARGB_8888)
         }
+        memory.put(key, bitmap)
+        bitmap.asImageBitmap()
+    }
+
+    fun evictPackage(packageName: String, userSerial: Long) {
+        val keysToRemove = memory.snapshot().keys.filter { key ->
+            isCacheKeyForPackage(key, packageName, userSerial)
+        }
+        keysToRemove.forEach { memory.remove(it) }
+    }
 
     fun clear() {
         memory.evictAll()
     }
 
     private fun loadDrawable(component: ComponentName, user: UserHandle): Drawable {
-        val launcherApps = context.getSystemService(LauncherApps::class.java)
         val activities = launcherApps?.getActivityList(component.packageName, user).orEmpty()
         val activityInfo = activities.firstOrNull { it.componentName == component }
 
@@ -64,6 +96,8 @@ class IconCache(
             setBounds(0, 0, sizePx, sizePx)
             draw(canvas)
         }
+        // System-masked adaptive icons already fill their standard footprint; skip the pixel scan.
+        if (this is AdaptiveIconDrawable) return raw
         return raw.fillToEdges()
     }
 
@@ -79,9 +113,10 @@ class IconCache(
         var top = height
         var right = -1
         var bottom = -1
-        for (y in 0 until height) {
-            for (x in 0 until width) {
-                if (pixels[y * width + x] ushr 24 > VISIBLE_ALPHA) {
+        for (y in 0 until height step SCAN_STRIDE) {
+            val rowOffset = y * width
+            for (x in 0 until width step SCAN_STRIDE) {
+                if (pixels[rowOffset + x] ushr 24 > VISIBLE_ALPHA) {
                     if (x < left) left = x
                     if (x > right) right = x
                     if (y < top) top = y
@@ -90,7 +125,12 @@ class IconCache(
             }
         }
         if (right < 0) return this
-        val content = Rect(left, top, right + 1, bottom + 1)
+        val content = Rect(
+            left,
+            top,
+            minOf(width, right + SCAN_STRIDE),
+            minOf(height, bottom + SCAN_STRIDE),
+        )
         val longest = maxOf(content.width(), content.height())
         if (longest >= width * FILLED_SHARE) return this
 
@@ -112,6 +152,7 @@ class IconCache(
     private companion object {
         const val DEFAULT_MAX_ENTRIES = 256
         const val ICON_SIZE_PX = 160
+        const val SCAN_STRIDE = 2
         const val VISIBLE_ALPHA = 24
         /** Icons whose visible part spans at least this share of the canvas count as full size. */
         const val FILLED_SHARE = 0.86f

@@ -5,6 +5,7 @@ import android.content.pm.LauncherApps
 import android.os.LocaleList
 import android.os.Process
 import android.os.UserHandle
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.stonecode.simplehomescreen.core.AndroidUsageStats
@@ -36,24 +37,35 @@ import com.stonecode.simplehomescreen.storage.Workspace
 import com.stonecode.simplehomescreen.storage.WorkspaceLoadResult
 import com.stonecode.simplehomescreen.storage.WorkspaceSaveResult
 import com.stonecode.simplehomescreen.storage.WorkspaceStore
+import com.stonecode.simplehomescreen.storage.WorkspaceWriteQueue
 import com.stonecode.simplehomescreen.storage.encodeHiddenAppKey
 import com.stonecode.simplehomescreen.storage.toAppId
 import com.stonecode.simplehomescreen.storage.toDockId
 import com.stonecode.simplehomescreen.storage.toStoredAppId
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 
 private const val MAX_NAME_LENGTH = 40
 
 /** Category pages keep their order for this long, so they don't reshuffle on every return. */
 private const val CATEGORY_RANKING_MS = 2 * 60 * 1000L
+
+/** Bounded concurrency for background icon decoding so first paint stays snappy without thrashing. */
+private const val ICON_DECODE_CONCURRENCY = 4
+private const val ICON_BATCH_SIZE = 24
 
 /**
  * The most apps the dock holds. It is one row that does not scroll, so with more than this the
@@ -79,6 +91,7 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
 
     private val workspaceStore = WorkspaceStore(application)
     private val loadedWorkspace = workspaceStore.loadWorkspace()
+    private val workspaceWriteScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val _state = MutableStateFlow(
         HomeState(
@@ -88,6 +101,19 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
     )
     val state: StateFlow<HomeState> = _state.asStateFlow()
 
+    private val workspaceWrites = WorkspaceWriteQueue(
+        persist = workspaceStore::saveWorkspace,
+        scope = workspaceWriteScope,
+        onResult = { result ->
+            when (result) {
+                WorkspaceSaveResult.Saved ->
+                    _state.update { if (it.workspaceError == null) it else it.copy(workspaceError = null) }
+                is WorkspaceSaveResult.Failed ->
+                    _state.update { it.copy(workspaceError = result.problem.toString()) }
+            }
+        },
+    )
+
     private val workspace: Workspace get() = _state.value.workspace
 
     /** What Android knows about each app in [HomeState.apps]. */
@@ -96,31 +122,30 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
     private val launchLog = LaunchLog()
 
     private var refreshJob: Job? = null
+    private var iconLoadJob: Job? = null
     private var refreshAgain = false
     private var appsStale = true
     private var appsLoadedFor: Pair<LocaleList, List<UserHandle>>? = null
     private var categoriesRankedAt = 0L
 
     init {
-        appSource.registerCallbacks {
+        appSource.registerCallbacks { event ->
+            iconCache.evictPackage(event.pkg, appSource.userSerialFor(event.user))
             appsStale = true
             refresh()
         }
     }
 
     override fun onCleared() {
+        workspaceWrites.close()
         preferencesStore.close()
         appSource.unregisterCallbacks()
         iconCache.clear()
     }
 
-    /** The home screen is about to be seen: guess again for this time of day, then catch up. */
+    /** The home screen is about to be seen: catch up on installed apps and usage in one pass. */
     fun onShown() {
-        val needsUsageAccess = !usageStats.hasAccess()
-        if (needsUsageAccess != _state.value.needsUsageAccess) categoriesRankedAt = 0
-        _state.update { it.copy(needsUsageAccess = needsUsageAccess) }
         if (languageAndProfiles() != appsLoadedFor) appsStale = true
-        updateHomeList()
         refresh()
     }
 
@@ -139,18 +164,31 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
     }
 
     private suspend fun refreshOnce() = coroutineScope {
-        val visits = async { usageStats.visitsByPackage(System.currentTimeMillis()) }
-        val appsChanged = appsStale && loadApps()
-        visitsByPackage = visits.await()
+        val now = System.currentTimeMillis()
+        val usage = async { usageStats.readSnapshot(now) }
+        val loadedApps = if (appsStale) loadApps() else null
+        val appsChanged = loadedApps != null
+        val snapshot = usage.await()
+        val needsUsageAccess = !snapshot.hasAccess
+        if (needsUsageAccess != _state.value.needsUsageAccess) {
+            categoriesRankedAt = 0L
+            _state.update { it.copy(needsUsageAccess = needsUsageAccess) }
+        }
+        visitsByPackage = snapshot.visitsByPackage
         updateHomeList()
-        if (appsChanged || System.currentTimeMillis() - categoriesRankedAt >= CATEGORY_RANKING_MS) rankCategories()
+        if (appsChanged || categoriesRankedAt == 0L || now - categoriesRankedAt >= CATEGORY_RANKING_MS) {
+            rankCategories()
+        }
+        if (loadedApps != null) {
+            hydrateIcons(loadedApps)
+        }
     }
 
     /** The names and the list of apps depend on these, and no callback tells when they change. */
     private fun languageAndProfiles(): Pair<LocaleList, List<UserHandle>> =
         getApplication<Application>().resources.configuration.locales to launcherApps.profiles
 
-    private suspend fun loadApps(): Boolean {
+    private suspend fun loadApps(): List<Launchable>? {
         appsStale = false
         appsLoadedFor = languageAndProfiles()
         val launchables = try {
@@ -161,16 +199,78 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
             // Tried again on the next return to the home screen.
             appsStale = true
             _state.update { it.copy(loading = false, loadError = failure.toString()) }
-            return false
+            return null
         }
         val ownPackage = getApplication<Application>().packageName
         val others = launchables.filterNot { it.id.packageName == ownPackage }
+        // Publish immediately with memory-cached icons (or placeholder) so first paint never blocks on IPC/decode.
         val tiles = others.associate { app ->
-            app.id to AppTile(app.id, app.label, iconCache.get(app.component, app.userHandle)) { launch(app) }
+            val cached = iconCache.peek(app.component, app.id.userSerial) ?: iconCache.placeholder
+            app.id to AppTile(app.id, app.label, cached) { launch(app) }
         }
         installed = others.associateBy { it.id }
         _state.update { it.copy(apps = tiles, loading = false, loadError = null) }
-        return true
+        return others
+    }
+
+    private fun hydrateIcons(apps: List<Launchable>) {
+        iconLoadJob?.cancel()
+        val missing = apps.filter { iconCache.peek(it.component, it.id.userSerial) == null }
+        if (missing.isEmpty()) return
+        val currentState = _state.value
+        val priorityIds = buildSet {
+            currentState.workspace.dockApps.forEach { add(it.appId.toAppId()) }
+            currentState.workspace.dashboardItems
+                .filterIsInstance<DashboardItem.AppShortcut>()
+                .forEach { add(it.appId.toAppId()) }
+            currentState.homeList.likely.forEach { add(it.appId) }
+            currentState.homeList.recent.forEach { add(it.appId) }
+        }
+        val (priority, rest) = missing.partition { it.id in priorityIds }
+        iconLoadJob = viewModelScope.launch {
+            val permits = Semaphore(ICON_DECODE_CONCURRENCY)
+            if (priority.isNotEmpty()) {
+                applyIcons(decodeIconBatch(priority, permits))
+            }
+            for (chunk in rest.chunked(ICON_BATCH_SIZE)) {
+                applyIcons(decodeIconBatch(chunk, permits))
+            }
+        }
+    }
+
+    private suspend fun decodeIconBatch(
+        batch: List<Launchable>,
+        permits: Semaphore,
+    ): Map<AppId, ImageBitmap> = coroutineScope {
+        batch.map { app ->
+            async {
+                permits.withPermit {
+                    app.id to iconCache.get(app.component, app.userHandle, app.id.userSerial, app.iconLoader)
+                }
+            }
+        }.awaitAll().toMap()
+    }
+
+    private fun applyIcons(decoded: Map<AppId, ImageBitmap>) {
+        if (decoded.isEmpty()) return
+        _state.update { state ->
+            var anyChanged = false
+            val updatedApps = state.apps.mapValues { (id, tile) ->
+                val icon = decoded[id]
+                if (icon != null && tile.icon !== icon) {
+                    anyChanged = true
+                    tile.copy(icon = icon)
+                } else tile
+            }
+            if (!anyChanged) return@update state
+            state.copy(
+                apps = updatedApps,
+                homeList = state.homeList.mapNotNull { updatedApps[it.appId] ?: it },
+                appsByCategory = state.appsByCategory.mapValues { (_, list) ->
+                    list.map { updatedApps[it.appId] ?: it }
+                },
+            )
+        }
     }
 
     private fun launch(app: Launchable) {
@@ -290,20 +390,13 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
         return if (result == HiddenAppCoordinator.Result.TOGGLED) EditResult.SAVED else EditResult.FAILED
     }
 
-    /** Writes [candidate] to disk and shows it. */
+    /** Shows [candidate] immediately and persists it durably off the main thread in order. */
     private fun save(candidate: Workspace): EditResult {
         // The saved file could not be read. Leave it as it is, so it can still be rescued.
         if (loadedWorkspace is WorkspaceLoadResult.RecoveryRequired) return EditResult.FAILED
-        return when (val result = workspaceStore.saveWorkspace(candidate)) {
-            WorkspaceSaveResult.Saved -> {
-                _state.update { it.copy(workspace = candidate, workspaceError = null) }
-                EditResult.SAVED
-            }
-            is WorkspaceSaveResult.Failed -> {
-                _state.update { it.copy(workspaceError = result.problem.toString()) }
-                EditResult.FAILED
-            }
-        }
+        _state.update { it.copy(workspace = candidate, workspaceError = null) }
+        workspaceWrites.enqueue(candidate)
+        return EditResult.SAVED
     }
 
     // Edit mode. Changes collect in a draft, which is saved or dropped as a whole.
