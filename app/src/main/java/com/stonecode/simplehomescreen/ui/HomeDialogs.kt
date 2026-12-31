@@ -110,9 +110,10 @@ internal fun HomeDialogs(
             hasWidgets = workspace.categoryWidgets.any { it.categoryId == dialog.category.id.value },
             onDismiss = onClose,
             onDelete = {
-                val widgetIds = viewModel.deleteCategory(dialog.category.id)
-                widgetIds?.forEach(widgets::deleteId)
-                closeWith(if (widgetIds == null) EditResult.FAILED else EditResult.SAVED)
+                val result = viewModel.deleteCategory(dialog.category.id) { widgetIds ->
+                    widgetIds.forEach(widgets::deleteId)
+                }
+                closeWith(result)
             },
         )
     }

@@ -37,16 +37,12 @@ import com.stonecode.simplehomescreen.storage.Workspace
 import com.stonecode.simplehomescreen.storage.WorkspaceLoadResult
 import com.stonecode.simplehomescreen.storage.WorkspaceSaveResult
 import com.stonecode.simplehomescreen.storage.WorkspaceStore
-import com.stonecode.simplehomescreen.storage.WorkspaceWriteQueue
 import com.stonecode.simplehomescreen.storage.encodeHiddenAppKey
 import com.stonecode.simplehomescreen.storage.toAppId
 import com.stonecode.simplehomescreen.storage.toDockId
 import com.stonecode.simplehomescreen.storage.toStoredAppId
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -91,7 +87,6 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
 
     private val workspaceStore = WorkspaceStore(application)
     private val loadedWorkspace = workspaceStore.loadWorkspace()
-    private val workspaceWriteScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val _state = MutableStateFlow(
         HomeState(
@@ -100,19 +95,6 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
         ),
     )
     val state: StateFlow<HomeState> = _state.asStateFlow()
-
-    private val workspaceWrites = WorkspaceWriteQueue(
-        persist = workspaceStore::saveWorkspace,
-        scope = workspaceWriteScope,
-        onResult = { result ->
-            when (result) {
-                WorkspaceSaveResult.Saved ->
-                    _state.update { if (it.workspaceError == null) it else it.copy(workspaceError = null) }
-                is WorkspaceSaveResult.Failed ->
-                    _state.update { it.copy(workspaceError = result.problem.toString()) }
-            }
-        },
-    )
 
     private val workspace: Workspace get() = _state.value.workspace
 
@@ -130,6 +112,7 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
 
     init {
         appSource.registerCallbacks { event ->
+            iconLoadJob?.cancel()
             iconCache.evictPackage(event.pkg, appSource.userSerialFor(event.user))
             appsStale = true
             refresh()
@@ -137,7 +120,6 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
     }
 
     override fun onCleared() {
-        workspaceWrites.close()
         preferencesStore.close()
         appSource.unregisterCallbacks()
         iconCache.clear()
@@ -203,9 +185,13 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
         }
         val ownPackage = getApplication<Application>().packageName
         val others = launchables.filterNot { it.id.packageName == ownPackage }
-        // Publish immediately with memory-cached icons (or placeholder) so first paint never blocks on IPC/decode.
+        iconCache.ensureCapacity(others.size + 32)
+        val previousTiles = _state.value.apps
+        // Publish immediately using memory-cached icons, keeping any prior rendered icon during reloads
+        // instead of blinking back to a blank placeholder.
         val tiles = others.associate { app ->
-            val cached = iconCache.peek(app.component, app.id.userSerial) ?: iconCache.placeholder
+            val previousIcon = previousTiles[app.id]?.icon?.takeIf { it !== iconCache.placeholder }
+            val cached = iconCache.peek(app.component, app.id.userSerial) ?: previousIcon ?: iconCache.placeholder
             app.id to AppTile(app.id, app.label, cached) { launch(app) }
         }
         installed = others.associateBy { it.id }
@@ -215,9 +201,12 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
 
     private fun hydrateIcons(apps: List<Launchable>) {
         iconLoadJob?.cancel()
-        val missing = apps.filter { iconCache.peek(it.component, it.id.userSerial) == null }
-        if (missing.isEmpty()) return
         val currentState = _state.value
+        val needsHydration = apps.filter { app ->
+            iconCache.peek(app.component, app.id.userSerial) == null ||
+                currentState.apps[app.id]?.icon === iconCache.placeholder
+        }
+        if (needsHydration.isEmpty()) return
         val priorityIds = buildSet {
             currentState.workspace.dockApps.forEach { add(it.appId.toAppId()) }
             currentState.workspace.dashboardItems
@@ -226,7 +215,7 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
             currentState.homeList.likely.forEach { add(it.appId) }
             currentState.homeList.recent.forEach { add(it.appId) }
         }
-        val (priority, rest) = missing.partition { it.id in priorityIds }
+        val (priority, rest) = needsHydration.partition { it.id in priorityIds }
         iconLoadJob = viewModelScope.launch {
             val permits = Semaphore(ICON_DECODE_CONCURRENCY)
             if (priority.isNotEmpty()) {
@@ -336,9 +325,9 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
     fun removeDashboardItem(id: String): EditResult =
         saveDashboard(DashboardFlowOperations.removeItem(workspace.dashboardItems, id))
 
-    private fun saveDashboard(items: List<DashboardItem>?): EditResult {
+    private fun saveDashboard(items: List<DashboardItem>?, onDurable: (() -> Unit)? = null): EditResult {
         if (items == null) return EditResult.FAILED
-        val result = save(workspace.copy(dashboardItems = items))
+        val result = save(workspace.copy(dashboardItems = items), onDurable = onDurable)
         if (result == EditResult.SAVED) updateHomeList()
         return result
     }
@@ -371,31 +360,70 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
     }
 
     /**
-     * Hides an app from the home screen, or shows it again. Hiding also removes its dashboard pin.
+     * Hides an app from the home screen, or shows it again. Hiding also removes its dashboard pin,
+     * persisting the hide flag only after the pin removal lands on disk so the two stores cannot drift.
      * The app stays in the app drawer and on its category page.
      */
     fun toggleAppHidden(appId: AppId): EditResult {
-        val key = encodeHiddenAppKey(appId.toStoredAppId())
+        val storedId = appId.toStoredAppId()
+        val key = encodeHiddenAppKey(storedId)
+        val currentlyHidden = key in preferencesStore.preferences.value.hiddenAppIds
+        if (!currentlyHidden) {
+            val pin = workspace.dashboardItems.firstOrNull {
+                it is DashboardItem.AppShortcut && encodeHiddenAppKey(it.appId) == key
+            }
+            if (pin != null) {
+                val updatedItems = DashboardFlowOperations.removeItem(workspace.dashboardItems, pin.id)
+                    ?: return EditResult.FAILED
+                return saveDashboard(
+                    items = updatedItems,
+                    onDurable = {
+                        preferencesStore.setAppHidden(storedId, true)
+                        updateHomeList()
+                    },
+                )
+            }
+        }
         val result = HiddenAppCoordinator(
             isHidden = { it in preferencesStore.preferences.value.hiddenAppIds },
             setHidden = preferencesStore::setAppHidden,
-            findPin = {
-                workspace.dashboardItems.firstOrNull {
-                    it is DashboardItem.AppShortcut && encodeHiddenAppKey(it.appId) == key
-                }
-            },
-            removePin = { removeDashboardItem(it) == EditResult.SAVED },
+            findPin = { null },
+            removePin = { true },
         ).toggle(appId, key)
         updateHomeList()
         return if (result == HiddenAppCoordinator.Result.TOGGLED) EditResult.SAVED else EditResult.FAILED
     }
 
-    /** Shows [candidate] immediately and persists it durably off the main thread in order. */
-    private fun save(candidate: Workspace): EditResult {
+    /**
+     * Shows [candidate] immediately and persists it durably off the main thread in order.
+     * [onDurable] runs on the main thread only after a write covering [candidate] succeeds on disk.
+     * If persistence fails, state rolls back to the last durable workspace and reports `workspaceError`.
+     */
+    private fun save(candidate: Workspace, onDurable: (() -> Unit)? = null): EditResult {
         // The saved file could not be read. Leave it as it is, so it can still be rescued.
         if (loadedWorkspace is WorkspaceLoadResult.RecoveryRequired) return EditResult.FAILED
+        val scheduled = workspaceStore.saveWorkspaceAsync(candidate) { result, effective ->
+            viewModelScope.launch {
+                when (result) {
+                    WorkspaceSaveResult.Saved -> {
+                        _state.update { if (it.workspaceError == null) it else it.copy(workspaceError = null) }
+                        onDurable?.invoke()
+                    }
+                    is WorkspaceSaveResult.Failed -> {
+                        _state.update {
+                            it.copy(
+                                workspace = effective,
+                                workspaceError = result.problem.toString(),
+                            )
+                        }
+                        updateHomeList()
+                        rankCategories()
+                    }
+                }
+            }
+        }
+        if (!scheduled) return EditResult.FAILED
         _state.update { it.copy(workspace = candidate, workspaceError = null) }
-        workspaceWrites.enqueue(candidate)
         return EditResult.SAVED
     }
 
@@ -409,15 +437,24 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
     fun cancelDashboardEdit() = _state.update { it.copy(dashboardDraft = null) }
 
     /**
-     * Saves the draft and leaves edit mode. Returns the ids of the widgets it removed, for the
-     * caller to release, or null if it could not be saved.
+     * Schedules saving the draft and leaves edit mode. Calls [onWidgetsRemoved] with the ids of
+     * removed widgets only after the updated workspace is durably written to disk.
      */
-    fun finishDashboardEdit(): List<Int>? {
-        val draft = _state.value.dashboardDraft ?: return null
+    fun finishDashboardEdit(onWidgetsRemoved: (List<Int>) -> Unit = {}): EditResult {
+        val draft = _state.value.dashboardDraft ?: return EditResult.FAILED
         val before = workspace.dashboardItems
-        val saved = draft == before || saveDashboard(draft) == EditResult.SAVED
+        val removed = before.widgetIds() - draft.widgetIds().toSet()
+        val result = if (draft == before) {
+            if (removed.isNotEmpty()) onWidgetsRemoved(removed)
+            EditResult.SAVED
+        } else {
+            saveDashboard(
+                items = draft,
+                onDurable = { if (removed.isNotEmpty()) onWidgetsRemoved(removed) },
+            )
+        }
         cancelDashboardEdit()
-        return if (saved) before.widgetIds() - draft.widgetIds().toSet() else null
+        return result
     }
 
     fun draftWidgetSize(id: String, size: WidgetSize) {
@@ -467,8 +504,8 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
         return save(workspace.copy(categoryWidgets = workspace.categoryWidgets.filterNot { it.id == widget.id } + widget))
     }
 
-    fun removeCategoryWidget(id: String): EditResult =
-        save(workspace.copy(categoryWidgets = workspace.categoryWidgets.filterNot { it.id == id }))
+    fun removeCategoryWidget(id: String, onDurable: (() -> Unit)? = null): EditResult =
+        save(workspace.copy(categoryWidgets = workspace.categoryWidgets.filterNot { it.id == id }), onDurable = onDurable)
 
     /** Null when the app is no longer installed. */
     fun categoryChoice(appId: AppId): CategoryChoice? {
@@ -516,24 +553,24 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
     }
 
     /**
-     * Deletes a category of the user's own. Its apps go back to where the rules put them. Returns
-     * the ids of the widgets that were on its page, for the caller to release, or null if it could
-     * not be saved.
+     * Deletes a category of the user's own. Its apps go back to where the rules put them. Invokes
+     * [onWidgetsRemoved] with the deleted widget ids only after the change lands on disk.
      */
-    fun deleteCategory(category: CategoryId): List<Int>? {
+    fun deleteCategory(category: CategoryId, onWidgetsRemoved: (List<Int>) -> Unit = {}): EditResult {
         val (removed, kept) = workspace.categoryWidgets.partition { it.categoryId == category.value }
-        val result = saveCategories(
-            workspace.copy(
+        val removedIds = removed.map { it.appWidgetId }
+        return saveCategories(
+            candidate = workspace.copy(
                 customCategories = workspace.customCategories.filterNot { it.id == category.value },
                 categoryOverrides = workspace.categoryOverrides.filterValues { it != category.value },
                 categoryWidgets = kept,
             ),
+            onDurable = { if (removedIds.isNotEmpty()) onWidgetsRemoved(removedIds) },
         )
-        return if (result == EditResult.SAVED) removed.map { it.appWidgetId } else null
     }
 
-    private fun saveCategories(candidate: Workspace): EditResult {
-        val result = save(candidate)
+    private fun saveCategories(candidate: Workspace, onDurable: (() -> Unit)? = null): EditResult {
+        val result = save(candidate, onDurable = onDurable)
         if (result == EditResult.SAVED) rankCategories()
         return result
     }

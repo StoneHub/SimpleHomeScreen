@@ -259,14 +259,18 @@ class WorkspaceFileStoreTest {
 
     @Test
     fun writeQueuePersistsLatestSnapshotOffMainThreadAndReportsFailures() = runBlocking {
+        val callerThread = Thread.currentThread().id
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val results = mutableListOf<WorkspaceSaveResult>()
+        val settledCallbacks = mutableListOf<Pair<String, WorkspaceSaveResult>>()
+        val persistThreadIds = mutableListOf<Long>()
         val started = CountDownLatch(1)
         val release = CountDownLatch(1)
         val written = mutableListOf<Map<Int, String>>()
 
         val queue = WorkspaceWriteQueue(
             persist = { candidate ->
+                persistThreadIds += Thread.currentThread().id
                 written += candidate.dashboardPageNames
                 if (written.size == 1) {
                     started.countDown()
@@ -278,30 +282,67 @@ class WorkspaceFileStoreTest {
             onResult = { results += it },
         )
 
-        queue.enqueue(Workspace(dashboardPageNames = mapOf(0 to "First")))
+        queue.enqueue(Workspace(dashboardPageNames = mapOf(0 to "First"))) {
+            settledCallbacks += "First" to it
+        }
         assertTrue(started.await(5, TimeUnit.SECONDS))
-        // Rapid burst while First is in flight coalesces to Third in strict order.
-        queue.enqueue(Workspace(dashboardPageNames = mapOf(0 to "Second")))
-        queue.enqueue(Workspace(dashboardPageNames = mapOf(0 to "Third")))
+        // Rapid burst while First is in flight coalesces to Third, and both callbacks settle on Third.
+        queue.enqueue(Workspace(dashboardPageNames = mapOf(0 to "Second"))) {
+            settledCallbacks += "Second" to it
+        }
+        queue.enqueue(Workspace(dashboardPageNames = mapOf(0 to "Third"))) {
+            settledCallbacks += "Third" to it
+        }
         release.countDown()
         queue.flushAndClose()
 
+        assertTrue(persistThreadIds.isNotEmpty())
+        assertTrue("writes must run off the caller thread", persistThreadIds.none { it == callerThread })
         assertEquals(listOf(mapOf(0 to "First"), mapOf(0 to "Third")), written)
+        assertEquals(
+            listOf("First" to WorkspaceSaveResult.Saved, "Second" to WorkspaceSaveResult.Saved, "Third" to WorkspaceSaveResult.Saved),
+            settledCallbacks,
+        )
         assertTrue(results.all { it == WorkspaceSaveResult.Saved })
         val loaded = store.load() as WorkspaceLoadResult.Loaded
         assertEquals(mapOf(0 to "Third"), loaded.workspace.dashboardPageNames)
 
-        // Write failure surfaces through onResult.
-        val failureResults = mutableListOf<WorkspaceSaveResult>()
-        val blocked = File(directory, "blocked").apply { assertTrue(mkdir()) }
-        val failingQueue = WorkspaceWriteQueue(
-            persist = WorkspaceFileStore(blocked)::save,
+        // close() alone still drains the last queued snapshot durably.
+        val closeDone = CountDownLatch(1)
+        val closeQueue = WorkspaceWriteQueue(
+            persist = store::save,
             scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
-            onResult = { failureResults += it },
         )
-        failingQueue.enqueue(Workspace())
-        failingQueue.flushAndClose()
-        assertEquals(1, failureResults.size)
-        assertTrue(failureResults.single() is WorkspaceSaveResult.Failed)
+        closeQueue.enqueue(Workspace(dashboardPageNames = mapOf(0 to "Closed"))) {
+            closeDone.countDown()
+        }
+        closeQueue.close()
+        assertTrue(closeDone.await(5, TimeUnit.SECONDS))
+        assertEquals(mapOf(0 to "Closed"), (store.load() as WorkspaceLoadResult.Loaded).workspace.dashboardPageNames)
+
+        // Repository rolls back in-memory state when persistence fails and preserves prior durable snapshot.
+        val failTarget = File(directory, "fail-workspace.json")
+        val failRepo = WorkspaceRepository(
+            fileStore = WorkspaceFileStore(failTarget),
+            writeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+        )
+        assertEquals(WorkspaceLoadResult.Missing, failRepo.load())
+        // Block the target path after initial load so the background write fails.
+        assertTrue(failTarget.mkdir())
+        val failLatch = CountDownLatch(1)
+        var failResult: WorkspaceSaveResult? = null
+        var effectiveAfterFailure: Workspace? = null
+        assertTrue(
+            failRepo.saveAsync(Workspace(dashboardPageNames = mapOf(0 to "Unsaved"))) { result, effective ->
+                failResult = result
+                effectiveAfterFailure = effective
+                failLatch.countDown()
+            },
+        )
+        assertTrue(failLatch.await(5, TimeUnit.SECONDS))
+        assertTrue(failResult is WorkspaceSaveResult.Failed)
+        assertEquals(Workspace(), effectiveAfterFailure)
+        assertEquals(Workspace(), (failRepo.load() as WorkspaceLoadResult.Loaded).workspace)
+        failRepo.flushAndClose()
     }
 }

@@ -10,8 +10,11 @@ import java.io.FileOutputStream
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 
@@ -287,41 +290,171 @@ class WorkspaceFileStore internal constructor(
 }
 
 class WorkspaceStore(context: Context) {
-    private val store = WorkspaceFileStore(File(context.filesDir, WorkspaceFileStore.FILE_NAME))
+    private val repository = repositoryFor(File(context.filesDir, WorkspaceFileStore.FILE_NAME))
 
-    fun loadWorkspace(): WorkspaceLoadResult = store.load()
+    fun loadWorkspace(): WorkspaceLoadResult = repository.load()
 
-    fun saveWorkspace(workspace: Workspace): WorkspaceSaveResult = store.save(workspace)
+    fun saveWorkspace(workspace: Workspace): WorkspaceSaveResult = repository.saveSync(workspace)
+
+    internal fun saveWorkspaceAsync(
+        workspace: Workspace,
+        onSettled: (WorkspaceSaveResult, Workspace) -> Unit,
+    ): Boolean = repository.saveAsync(workspace, onSettled)
+
+    companion object {
+        private val repositories = ConcurrentHashMap<String, WorkspaceRepository>()
+
+        internal fun repositoryFor(file: File): WorkspaceRepository {
+            val key = runCatching { file.canonicalPath }.getOrElse { file.absolutePath }
+            return repositories.computeIfAbsent(key) {
+                WorkspaceRepository(
+                    fileStore = WorkspaceFileStore(file),
+                    writeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Process-wide coordinator for one `workspace.json` file. Keeps one ordered background write queue
+ * and serves loads from the latest in-memory snapshot so recreated ViewModels and SettingsActivity
+ * never race with an in-flight write or touch `.workspace.json.tmp` concurrently.
+ */
+internal class WorkspaceRepository(
+    private val fileStore: WorkspaceFileStore,
+    writeScope: CoroutineScope,
+) {
+    private val stateLock = Any()
+    private var cachedLoad: WorkspaceLoadResult? = null
+    private var lastDurableWorkspace: Workspace = Workspace()
+    private var latestVersion: Long = 0L
+
+    private val queue = WorkspaceWriteQueue(
+        persist = fileStore::save,
+        scope = writeScope,
+    )
+
+    fun load(): WorkspaceLoadResult = synchronized(stateLock) {
+        cachedLoad?.let { return it }
+        val loaded = fileStore.load()
+        cachedLoad = loaded
+        if (loaded is WorkspaceLoadResult.Loaded) {
+            lastDurableWorkspace = loaded.workspace
+        }
+        loaded
+    }
+
+    fun saveSync(workspace: Workspace): WorkspaceSaveResult {
+        val result = fileStore.save(workspace)
+        if (result == WorkspaceSaveResult.Saved) {
+            synchronized(stateLock) {
+                latestVersion++
+                lastDurableWorkspace = workspace
+                cachedLoad = WorkspaceLoadResult.Loaded(workspace)
+            }
+        }
+        return result
+    }
+
+    /**
+     * Records [workspace] in memory and schedules a serialized off-main-thread write.
+     * Returns false without scheduling if the backing file requires manual recovery.
+     */
+    fun saveAsync(
+        workspace: Workspace,
+        onSettled: (result: WorkspaceSaveResult, effectiveWorkspace: Workspace) -> Unit,
+    ): Boolean {
+        val version = synchronized(stateLock) {
+            val current = cachedLoad ?: fileStore.load().also { loaded ->
+                cachedLoad = loaded
+                if (loaded is WorkspaceLoadResult.Loaded) {
+                    lastDurableWorkspace = loaded.workspace
+                }
+            }
+            if (current is WorkspaceLoadResult.RecoveryRequired) return false
+            latestVersion++
+            cachedLoad = WorkspaceLoadResult.Loaded(workspace)
+            latestVersion
+        }
+
+        queue.enqueue(workspace) { result ->
+            val effective = synchronized(stateLock) {
+                when (result) {
+                    WorkspaceSaveResult.Saved -> {
+                        if (version <= latestVersion) {
+                            lastDurableWorkspace = workspace
+                        }
+                        (cachedLoad as? WorkspaceLoadResult.Loaded)?.workspace ?: workspace
+                    }
+                    is WorkspaceSaveResult.Failed -> {
+                        if (version == latestVersion) {
+                            cachedLoad = WorkspaceLoadResult.Loaded(lastDurableWorkspace)
+                        }
+                        (cachedLoad as? WorkspaceLoadResult.Loaded)?.workspace ?: lastDurableWorkspace
+                    }
+                }
+            }
+            onSettled(result, effective)
+        }
+        return true
+    }
+
+    internal suspend fun flushAndClose() = queue.flushAndClose()
 }
 
 /**
  * Serializes durable workspace writes onto a background coroutine scope so `fsync()` never blocks
- * the UI thread. Uses a conflated channel so rapid bursts of edits coalesce cleanly to the latest
- * immutable snapshot without out-of-order overwrites.
+ * the UI thread. Rapid edits coalesce cleanly to the latest immutable snapshot, and every
+ * coalesced caller's callback fires once a durable write covering that snapshot settles.
  */
 internal class WorkspaceWriteQueue(
     private val persist: (Workspace) -> WorkspaceSaveResult,
     scope: CoroutineScope,
     private val onResult: (WorkspaceSaveResult) -> Unit = {},
 ) {
-    private val pending = Channel<Workspace>(Channel.CONFLATED)
+    private val lock = Any()
+    private var latest: Workspace? = null
+    private val callbacks = mutableListOf<(WorkspaceSaveResult) -> Unit>()
+    private val signal = Channel<Unit>(Channel.CONFLATED)
     private val worker: Job = scope.launch {
-        for (workspace in pending) {
-            onResult(persist(workspace))
+        for (tick in signal) {
+            drain()
+        }
+        drain()
+    }
+
+    private fun drain() {
+        while (true) {
+            val snapshot: Workspace
+            val pendingCallbacks: List<(WorkspaceSaveResult) -> Unit>
+            synchronized(lock) {
+                snapshot = latest ?: return
+                latest = null
+                pendingCallbacks = callbacks.toList()
+                callbacks.clear()
+            }
+            val result = persist(snapshot)
+            onResult(result)
+            pendingCallbacks.forEach { it(result) }
         }
     }
 
-    fun enqueue(workspace: Workspace) {
-        pending.trySend(workspace)
+    fun enqueue(workspace: Workspace, onSettled: (WorkspaceSaveResult) -> Unit = {}) {
+        synchronized(lock) {
+            latest = workspace
+            callbacks += onSettled
+        }
+        signal.trySend(Unit)
     }
 
     /** Lets any in-flight or latest queued write finish durably, then lets the worker exit. */
     fun close() {
-        pending.close()
+        signal.close()
     }
 
     suspend fun flushAndClose() {
-        pending.close()
+        signal.close()
         worker.join()
     }
 }

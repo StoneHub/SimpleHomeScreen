@@ -185,9 +185,10 @@ internal fun HomeScreen(
                     onRename = { dialog = HomeDialog.RenamePage(currentPage) },
                     onCancel = { stopEditing(lastPage = savedPages - 1) },
                     onDone = {
-                        val removedWidgets = viewModel.finishDashboardEdit()
-                        removedWidgets?.forEach(widgets::deleteId)
-                        context.report(if (removedWidgets == null) EditResult.FAILED else EditResult.SAVED)
+                        val result = viewModel.finishDashboardEdit { removedWidgets ->
+                            removedWidgets.forEach(widgets::deleteId)
+                        }
+                        context.report(result)
                         stopEditing(lastPage = dashboardPageCount(viewModel.state.value.workspace.dashboardItems) - 1)
                     },
                 )

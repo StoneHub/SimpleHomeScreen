@@ -37,8 +37,10 @@ class AndroidUsageStats(private val context: Context) {
     )
 
     /**
-     * Reads usage-access state and incremental usage events in one background pass so returning
-     * to Home checks AppOps only once. Calls must not overlap.
+     * Reads usage-access state and incremental usage events for the last [LOOKBACK_MS] in one
+     * background pass so returning to Home checks AppOps only once. Android reports events only
+     * for this process's user (about ten days of history). The first call reads everything; later
+     * calls read only what happened since. Calls must not overlap.
      */
     internal suspend fun readSnapshot(nowMillis: Long): UsageSnapshot = withContext(Dispatchers.IO) {
         val hasAccess = hasAccess()
@@ -51,9 +53,6 @@ class AndroidUsageStats(private val context: Context) {
         if (hasAccess) readNewEvents(nowMillis)
         UsageSnapshot(hasAccess = hasAccess, visitsByPackage = history.visitsByPackage())
     }
-
-    internal suspend fun visitsByPackage(nowMillis: Long): Map<String, List<Long>> =
-        readSnapshot(nowMillis).visitsByPackage
 
     private fun readNewEvents(nowMillis: Long) {
         val oldest = nowMillis - LOOKBACK_MS

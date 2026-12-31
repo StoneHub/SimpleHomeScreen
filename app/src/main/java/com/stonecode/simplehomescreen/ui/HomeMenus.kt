@@ -90,8 +90,9 @@ internal class HomeMenus(
     }
 
     private fun removeWidget(widget: CategoryWidget) {
-        val result = viewModel.removeCategoryWidget(widget.id)
-        if (result == EditResult.SAVED) widgets.deleteId(widget.appWidgetId)
+        val result = viewModel.removeCategoryWidget(widget.id) {
+            widgets.deleteId(widget.appWidgetId)
+        }
         context.report(result)
     }
 

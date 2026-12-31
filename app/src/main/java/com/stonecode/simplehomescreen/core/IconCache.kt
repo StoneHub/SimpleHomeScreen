@@ -29,20 +29,59 @@ internal fun isCacheKeyForPackage(key: String, packageName: String, userSerial: 
     return component.substringBefore('/') == packageName
 }
 
+internal class VersionedIconMemory<V : Any>(maxEntries: Int) {
+    private val lock = Any()
+    private var generation = 0L
+    private val cache = object : LruCache<String, V>(maxEntries) {
+        override fun sizeOf(key: String, value: V): Int = 1
+    }
+
+    fun currentGeneration(): Long = synchronized(lock) { generation }
+
+    fun get(key: String): V? = synchronized(lock) { cache.get(key) }
+
+    /** Stores [value] only if no eviction or clear happened since [capturedGeneration]. */
+    fun putIfCurrent(key: String, value: V, capturedGeneration: Long): Boolean = synchronized(lock) {
+        if (generation != capturedGeneration) return false
+        cache.put(key, value)
+        true
+    }
+
+    fun ensureCapacity(minEntries: Int) = synchronized(lock) {
+        if (minEntries > cache.maxSize()) {
+            cache.resize(minEntries)
+        }
+    }
+
+    fun evictPackage(packageName: String, userSerial: Long) = synchronized(lock) {
+        generation++
+        val keysToRemove = cache.snapshot().keys.filter { key ->
+            isCacheKeyForPackage(key, packageName, userSerial)
+        }
+        keysToRemove.forEach { cache.remove(it) }
+    }
+
+    fun clear() = synchronized(lock) {
+        generation++
+        cache.evictAll()
+    }
+}
+
 class IconCache(
     private val context: Context,
     maxEntries: Int = DEFAULT_MAX_ENTRIES
 ) {
     private val packageManager = context.packageManager
     private val launcherApps = context.getSystemService(LauncherApps::class.java)
-
-    private val memory = object : LruCache<String, Bitmap>(maxEntries) {
-        override fun sizeOf(key: String, value: Bitmap): Int = 1
-    }
+    private val memory = VersionedIconMemory<Bitmap>(maxEntries)
 
     /** Lightweight transparent placeholder painted immediately while icons decode in the background. */
     val placeholder: ImageBitmap =
         Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888).asImageBitmap()
+
+    fun ensureCapacity(minEntries: Int) {
+        memory.ensureCapacity(maxOf(DEFAULT_MAX_ENTRIES, minEntries))
+    }
 
     fun peek(component: ComponentName, userSerial: Long): ImageBitmap? =
         memory.get(iconCacheKey(component.flattenToShortString(), userSerial))?.asImageBitmap()
@@ -55,6 +94,7 @@ class IconCache(
     ): ImageBitmap = withContext(Dispatchers.IO) {
         val key = iconCacheKey(component.flattenToShortString(), userSerial)
         memory.get(key)?.let { return@withContext it.asImageBitmap() }
+        val capturedGeneration = memory.currentGeneration()
 
         val bitmap = runCatching {
             val drawable = iconLoader?.load() ?: loadDrawable(component, user)
@@ -64,19 +104,16 @@ class IconCache(
         }.getOrElse {
             Bitmap.createBitmap(ICON_SIZE_PX, ICON_SIZE_PX, Bitmap.Config.ARGB_8888)
         }
-        memory.put(key, bitmap)
+        memory.putIfCurrent(key, bitmap, capturedGeneration)
         bitmap.asImageBitmap()
     }
 
     fun evictPackage(packageName: String, userSerial: Long) {
-        val keysToRemove = memory.snapshot().keys.filter { key ->
-            isCacheKeyForPackage(key, packageName, userSerial)
-        }
-        keysToRemove.forEach { memory.remove(it) }
+        memory.evictPackage(packageName, userSerial)
     }
 
     fun clear() {
-        memory.evictAll()
+        memory.clear()
     }
 
     private fun loadDrawable(component: ComponentName, user: UserHandle): Drawable {
@@ -126,8 +163,8 @@ class IconCache(
         }
         if (right < 0) return this
         val content = Rect(
-            left,
-            top,
+            maxOf(0, left - (SCAN_STRIDE - 1)),
+            maxOf(0, top - (SCAN_STRIDE - 1)),
             minOf(width, right + SCAN_STRIDE),
             minOf(height, bottom + SCAN_STRIDE),
         )
