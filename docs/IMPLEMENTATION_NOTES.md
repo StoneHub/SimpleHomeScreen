@@ -38,9 +38,9 @@ Implemented, and covered by unit tests or by UI tests on an emulator:
 - R8 release builds through `.github/workflows/release.yml`. Run it by hand on a branch for a signed APK without a release.
 
 Still remaining for V1:
-- Move workspace file I/O off the main thread into a repository.
+- Move initial workspace file load off the main thread (saves now serialize off the main thread through a process-wide repository).
 - Harden the widget lifecycle: widget ids that nothing uses, widgets whose app is gone, and a check with at least three providers (Gate 6).
-- `IconCache` renders every icon at 160 px and keeps the old icon of an updated app until the launcher restarts.
+- `IconCache` still renders every icon at 160 px (updated-app icons are now evicted on package callbacks and keyed by `userSerial`).
 - Guided first-run flow, actionable failure and recovery UI, and safe cloud-backup exclusion for device-local widget and profile ids (Gate 7).
 - AGP 9 flag cleanup, and UI tests in CI, which only runs unit tests and lint (Gate 8).
 - A check on a physical Fold, above all of how smoothly it folds: an emulator draws that far slower than a phone. On a foldable emulator, unfolding keeps the search with its text and keyboard, All Apps and edit mode; an open menu closes.

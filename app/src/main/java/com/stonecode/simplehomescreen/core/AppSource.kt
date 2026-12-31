@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.LauncherApps
 import android.content.pm.PackageManager
+import android.graphics.drawable.Drawable
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
@@ -22,6 +23,12 @@ interface AppSource {
     fun unregisterCallbacks()
 }
 
+/** Lazy icon supplier attached to a [Launchable] so icon loading avoids duplicate IPC lookups. */
+class IconLoader(val load: () -> Drawable?) {
+    override fun equals(other: Any?): Boolean = other is IconLoader
+    override fun hashCode(): Int = 0
+}
+
 data class Launchable(
     val id: AppId,
     val component: ComponentName,
@@ -29,12 +36,16 @@ data class Launchable(
     val userHandle: UserHandle,
     val metadataCategory: AppMetadataCategory,
     val isSystemApp: Boolean,
+    val iconLoader: IconLoader? = null,
 )
 
 sealed interface PackageEvent {
-    data class Added(val pkg: String, val user: UserHandle) : PackageEvent
-    data class Removed(val pkg: String, val user: UserHandle) : PackageEvent
-    data class Changed(val pkg: String, val user: UserHandle) : PackageEvent
+    val pkg: String
+    val user: UserHandle
+
+    data class Added(override val pkg: String, override val user: UserHandle) : PackageEvent
+    data class Removed(override val pkg: String, override val user: UserHandle) : PackageEvent
+    data class Changed(override val pkg: String, override val user: UserHandle) : PackageEvent
 }
 
 class LauncherAppSource(
@@ -46,6 +57,8 @@ class LauncherAppSource(
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private var callback: LauncherApps.Callback? = null
+
+    fun userSerialFor(user: UserHandle): Long = userManager.getSerialNumberForUser(user)
 
     override suspend fun loadLaunchables(): List<Launchable> = withContext(Dispatchers.IO) {
         val launchables = linkedMapOf<AppId, Launchable>()
@@ -62,6 +75,7 @@ class LauncherAppSource(
                         user = user,
                         userSerial = userSerial,
                         appInfo = activity.applicationInfo,
+                        iconLoader = IconLoader { runCatching { activity.getBadgedIcon(0) }.getOrNull() },
                     )
                     launchables.putIfAbsent(launchable.id, launchable)
                 }
@@ -148,6 +162,7 @@ class LauncherAppSource(
                 user = user,
                 userSerial = userSerial,
                 appInfo = activityInfo.applicationInfo,
+                iconLoader = IconLoader { runCatching { resolveInfo.loadIcon(packageManager) }.getOrNull() },
             )
         }
     }
@@ -158,6 +173,7 @@ class LauncherAppSource(
         user: UserHandle,
         userSerial: Long,
         appInfo: ApplicationInfo,
+        iconLoader: IconLoader? = null,
     ) = Launchable(
         id = AppId(component.flattenToShortString(), userSerial),
         component = component,
@@ -175,5 +191,6 @@ class LauncherAppSource(
             else -> AppMetadataCategory.UNDEFINED
         },
         isSystemApp = appInfo.flags and ApplicationInfo.FLAG_SYSTEM != 0,
+        iconLoader = iconLoader,
     )
 }
